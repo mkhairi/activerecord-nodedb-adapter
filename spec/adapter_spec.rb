@@ -40,6 +40,43 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter do
     end
   end
 
+  describe "prepared statements over pgwire", :integration do
+    let(:name) { "test_prepared_#{SecureRandom.hex(4)}" }
+
+    before do
+      conn.create_collection(name, engine: :document_strict, id: false) do |t|
+        t.text :id, primary_key: true
+        t.integer :n
+      end
+      tname = name
+      stub_const("PreparedWidget", Class.new(ActiveRecord::Base) do
+        self.table_name = tname
+        self.primary_key = "id"
+      end)
+    end
+
+    after { conn.drop_collection(name, if_exists: true) }
+
+    it "are on by default" do
+      expect(conn.prepared_statements).to be(true)
+    end
+
+    # create! sends INSERT ... RETURNING with the key as a bound parameter
+    # over the extended protocol, the shape that used to answer without a
+    # RowDescription. With prepared statements off, AR inlines the values.
+    it "send INSERT ... RETURNING with a bound key and read the row back" do
+      insert = nil
+      capture = ->(*, payload) { insert ||= payload if payload[:sql].start_with?("INSERT") }
+      ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+        PreparedWidget.create!(id: "a", n: 1)
+      end
+
+      expect(insert[:sql]).to include("RETURNING")
+      expect(insert[:binds].map(&:value)).to include("a")
+      expect(PreparedWidget.find("a").n).to eq(1)
+    end
+  end
+
   describe "#create_collection + #drop_collection", :integration do
     let(:name) { "test_adapter_#{SecureRandom.hex(4)}" }
 

@@ -41,10 +41,6 @@ You write idiomatic AR; the adapter swallows the workaround:
   aborts `rails db:migrate` before any migration runs. The adapter
   answers `current_database` from the connection's own dbname instead
   of asking the server. Remove once upstream implements the function.
-- **BUG-077 — prepared `INSERT ... RETURNING` breaks the protocol** —
-  over the extended query protocol NodeDB sends the returned row without
-  a row description. The adapter turns `prepared_statements` off, so AR
-  uses the simple protocol.
 - **Delete tombstones in bitemporal history** — NodeDB records a delete as
   a version that repeats the old values. `versions` and `history` hide it.
   Pass `include_tombstones: true` to see it.
@@ -68,8 +64,9 @@ You write idiomatic AR; the adapter swallows the workaround:
   `CREATE RETENTION POLICY`, or clear them with `TRUNCATE`.
 - **Native transport decode gaps** — a timestamp arrives as
   `[<microseconds>]` and a geometry as its SRID (`4326`), with no
-  coordinates. pgwire returns a `Time` and GeoJSON. Native decoding is on
-  hold until an official client ships.
+  coordinates. pgwire returns a `Time` and GeoJSON. Native connections
+  also run without prepared statements, because the shim has no
+  `prepare`. Native decoding is on hold until an official client ships.
 
 ## Open, no workaround
 
