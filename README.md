@@ -458,8 +458,8 @@ end
 
 ### Implemented
 - [x] Connection adapter that registers under `adapter: nodedb`
-- [x] Simple-query mode (NodeDB does not implement extended-query
-      `RowDescription` for prepared statements)
+- [x] Prepared statements over pgwire. Native connections use the simple
+      protocol, because the native shim has no `prepare`.
 - [x] `database_version` via libpq's stock `PQserverVersion()` path — AR's
       PG version guards pass unmodified
 - [x] `nodedb_version` introspection from `SHOW server_version`
