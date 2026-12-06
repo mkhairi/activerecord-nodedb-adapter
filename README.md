@@ -39,7 +39,7 @@ handling and SQL building.
 
 | Area              | State |
 | ----------------- | ----- |
-| AR base adapter   | Working — extends PostgreSQLAdapter, simple-query mode |
+| AR base adapter   | Working — extends PostgreSQLAdapter, prepared statements over pgwire |
 | Migration DSL     | Working — `create_collection` (with `bitemporal:` flag on v0.3.0+), `create_vector_index`, `drop_collection` |
 | Model concerns    | Vector, Graph (with `graph_stats` on v0.3.0+), Timeseries, Spatial, KV, FTS |
 | Ops surface       | `show_stats` / `show_metrics` / `show_memory` / `show_roles` / `show_tenant` / `show_tenants` / `set_tenant` (v0.3.0+) |

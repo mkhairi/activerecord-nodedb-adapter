@@ -41,7 +41,7 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter do
   end
 
   describe "prepared statements over pgwire", :integration do
-    let(:name) { "test_prepared_#{SecureRandom.hex(4)}" }
+    let(:name) { "test_adapter_prep_#{SecureRandom.hex(4)}" }
 
     before do
       conn.create_collection(name, engine: :document_strict, id: false) do |t|
@@ -59,6 +59,16 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter do
 
     it "are on by default" do
       expect(conn.prepared_statements).to be(true)
+    end
+
+    # The escape hatch for NodeDB builds before 7d4db168f.
+    it "stay off when the database config says prepared_statements: false" do
+      config = conn.instance_variable_get(:@config).merge(prepared_statements: false)
+      other = ActiveRecord::ConnectionAdapters::NodedbAdapter.new(config)
+
+      expect(other.prepared_statements).to be(false)
+    ensure
+      other&.disconnect!
     end
 
     # create! sends INSERT ... RETURNING with the key as a bound parameter
