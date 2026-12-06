@@ -40,7 +40,7 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter do
     end
   end
 
-  describe "prepared statements over pgwire", :integration do
+  describe "prepared statements", :integration do
     let(:name) { "test_adapter_prep_#{SecureRandom.hex(4)}" }
 
     before do
@@ -57,46 +57,83 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter do
 
     after { conn.drop_collection(name, if_exists: true) }
 
-    it "are on by default" do
-      expect(conn.prepared_statements).to be(true)
+    it "are off by default" do
+      expect(conn.prepared_statements).to be(false)
     end
 
-    # The escape hatch for NodeDB builds before 7d4db168f.
-    it "stay off when the database config says prepared_statements: false" do
-      config = conn.instance_variable_get(:@config).merge(prepared_statements: false)
-      other = ActiveRecord::ConnectionAdapters::NodedbAdapter.new(config)
+    # Over the extended protocol, NodeDB returns only the declared columns
+    # of a schemaless collection from SELECT *.
+    it "leave undeclared schemaless fields readable by default" do
+      loose = "#{name}_s"
+      conn.create_collection(loose)
+      conn.execute(%(INSERT INTO "#{loose}" (id, label) VALUES ('a', 'x')))
+      stub_const("LooseWidget", Class.new(ActiveRecord::Base) do
+        self.table_name = loose
+        self.primary_key = "id"
+      end)
 
-      expect(other.prepared_statements).to be(false)
+      expect(LooseWidget.find("a").attributes).to include("label" => "x")
     ensure
-      other&.disconnect!
+      conn.drop_collection(loose, if_exists: true)
     end
 
-    # NodeDB keeps a prepared statement's old column set after DDL and
-    # raises no cached-plan error, so the adapter must drop its cache.
-    it "see a column added after the statement was prepared" do
-      bind = ActiveRecord::Relation::QueryAttribute.new("id", "a", ActiveRecord::Type::String.new)
-      sql = %(SELECT * FROM "#{name}" WHERE "id" = $1)
-      PreparedWidget.create!(id: "a", n: 1)
-      expect(conn.select_all(sql, "SQL", [bind], preparable: true).columns).not_to include("extra")
+    context "when the database config turns them on" do
+      let(:bind) { ActiveRecord::Relation::QueryAttribute.new("id", "a", ActiveRecord::Type::String.new) }
 
-      conn.execute(%(ALTER TABLE "#{name}" ADD COLUMN extra TEXT))
-
-      expect(conn.select_all(sql, "SQL", [bind], preparable: true).columns).to include("extra")
-    end
-
-    # create! sends INSERT ... RETURNING with the key as a bound parameter
-    # over the extended protocol, the shape that used to answer without a
-    # RowDescription. With prepared statements off, AR inlines the values.
-    it "send INSERT ... RETURNING with a bound key and read the row back" do
-      insert = nil
-      capture = ->(*, payload) { insert ||= payload if payload[:sql].start_with?("INSERT") }
-      ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
-        PreparedWidget.create!(id: "a", n: 1)
+      around do |example|
+        config = ActiveRecord::Base.connection_db_config.configuration_hash
+        ActiveRecord::Base.establish_connection(config.merge(prepared_statements: true))
+        example.run
+      ensure
+        NodedbHelper.connect!
       end
 
-      expect(insert[:sql]).to include("RETURNING")
-      expect(insert[:binds].map(&:value)).to include("a")
-      expect(PreparedWidget.find("a").n).to eq(1)
+      it "are on" do
+        expect(conn.prepared_statements).to be(true)
+      end
+
+      # NodeDB keeps a prepared statement's old column set after DDL and
+      # raises no cached-plan error, so the adapter must drop its cache.
+      {execute: :execute, exec_query: :exec_query}.each do |label, entry|
+        it "see a column added through #{label} after the statement was prepared" do
+          sql = %(SELECT * FROM "#{name}" WHERE "id" = $1)
+          PreparedWidget.create!(id: "a", n: 1)
+          expect(conn.select_all(sql, "SQL", [bind], preparable: true).columns).not_to include("extra")
+
+          conn.public_send(entry, %(ALTER TABLE "#{name}" ADD COLUMN extra TEXT))
+
+          expect(conn.select_all(sql, "SQL", [bind], preparable: true).columns).to include("extra")
+        end
+      end
+
+      it "see the columns CONVERT COLLECTION declares" do
+        converted = "#{name}_c"
+        conn.create_collection(converted)
+        conn.execute(%(INSERT INTO "#{converted}" (id, n) VALUES ('a', 1)))
+        sql = %(SELECT * FROM "#{converted}" WHERE "id" = $1)
+        conn.select_all(sql, "SQL", [bind], preparable: true)
+
+        conn.execute("CONVERT COLLECTION #{converted} TO document_strict (id TEXT, n INT)")
+
+        expect(conn.select_all(sql, "SQL", [bind], preparable: true).columns).to include("n")
+      ensure
+        conn.drop_collection(converted, if_exists: true)
+      end
+
+      # create! sends INSERT ... RETURNING with the key as a bound parameter
+      # over the extended protocol, the shape that used to answer without a
+      # RowDescription. With prepared statements off, AR inlines the values.
+      it "send INSERT ... RETURNING with a bound key and read the row back" do
+        insert = nil
+        capture = ->(*, payload) { insert ||= payload if payload[:sql].start_with?("INSERT") }
+        ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+          PreparedWidget.create!(id: "a", n: 1)
+        end
+
+        expect(insert[:sql]).to include("RETURNING")
+        expect(insert[:binds].map(&:value)).to include("a")
+        expect(PreparedWidget.find("a").n).to eq(1)
+      end
     end
   end
 
