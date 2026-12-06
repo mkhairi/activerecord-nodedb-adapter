@@ -67,6 +67,17 @@ You write idiomatic AR; the adapter swallows the workaround:
   coordinates. pgwire returns a `Time` and GeoJSON. Native connections
   also run without prepared statements, because the shim has no
   `prepare`. Native decoding is on hold until an official client ships.
+- **BUG-088 — prepared statements keep their old columns after DDL** —
+  NodeDB raises no "cached plan" error, so AR never re-prepares a
+  statement after a schema change. The adapter clears the prepared
+  statements of the connection that runs the DDL. Other pooled
+  connections keep the old column set. After a drop and recreate they
+  return stale columns as NULL and hide the new ones. Restart app
+  processes after a migration, or set `prepared_statements: false`.
+- **BUG-087 — bound `RETURNING *` on a schemaless collection fails** —
+  raw SQL sent with binds, such as `exec_query` with
+  `INSERT ... RETURNING *`, raises and stores no row. List the columns
+  instead. AR's own inserts are unaffected.
 
 ## Open, no workaround
 
