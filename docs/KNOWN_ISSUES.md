@@ -9,9 +9,9 @@ comments). This list tracks the **latest upstream
 only** — resolved issues are pruned (git history and the CHANGELOG
 keep the record).
 
-Last retested: **2026-12-06** (nodedb 0.7.0-dev). BUG-075 to BUG-080
-and the KV `create!` entry were retested against upstream `main` at
-`7d4db168f`, the other entries against `fb077ae98`. Everything tracked before `fb077ae98` is fixed and
+Last retested: **2026-12-07** (nodedb 0.7.0-dev). BUG-075 to BUG-080,
+BUG-087 to BUG-089 and the KV `create!` entry were retested against
+upstream `main` at `7d4db168f`, the other entries against `fb077ae98`. Everything tracked before `fb077ae98` is fixed and
 pruned except the entries below.
 
 One user-visible note: over **HTTP**, a projection whose output columns
@@ -90,11 +90,11 @@ You write idiomatic AR; the adapter swallows the workaround:
     or run `ActiveRecord::Base.connection_pool.connections.each(&:clear_cache!)`
     to clear one process's pool.
 - **BUG-087 — extended-protocol `RETURNING *` on a schemaless collection
-  fails** — an `INSERT`, `UPDATE` or `DELETE ... RETURNING *` that touches
-  an undeclared field raises, and the write is not applied. AR sends raw
-  SQL with binds over the extended protocol whatever `prepared_statements`
-  says, so `exec_query` with binds hits it. List the columns in
-  `RETURNING`. AR's own writes are unaffected.
+  fails** — an `INSERT`, `UPDATE` or `DELETE ... RETURNING *` raises when
+  the returned row holds an undeclared field, and the write is not
+  applied. AR sends raw SQL with binds over the extended protocol whatever
+  `prepared_statements` says, so `exec_query` with binds hits it. List
+  the columns in `RETURNING`. AR's own writes are unaffected.
 
 ## Open, no workaround
 

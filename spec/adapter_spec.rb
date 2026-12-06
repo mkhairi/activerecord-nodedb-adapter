@@ -47,6 +47,7 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter do
       conn.create_collection(name, engine: :document_strict, id: false) do |t|
         t.text :id, primary_key: true
         t.integer :n
+        t.text :body
       end
       tname = name
       stub_const("PreparedWidget", Class.new(ActiveRecord::Base) do
@@ -77,6 +78,12 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter do
       conn.drop_collection(loose, if_exists: true)
     end
 
+    it "do not raise after a write whose SQL is not valid UTF-8" do
+      expect {
+        conn.execute(%(INSERT INTO "#{name}" (id, n, body) VALUES ('b', 2, 'caf\xE9')))
+      }.not_to raise_error
+    end
+
     context "when the database config turns them on" do
       let(:bind) { ActiveRecord::Relation::QueryAttribute.new("id", "a", ActiveRecord::Type::String.new) }
 
@@ -104,6 +111,29 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter do
 
           expect(conn.select_all(sql, "SQL", [bind], preparable: true).columns).to include("extra")
         end
+      end
+
+      it "see a column added by DDL that is not first in a batch" do
+        sql = %(SELECT * FROM "#{name}" WHERE "id" = $1)
+        PreparedWidget.create!(id: "a", n: 1)
+        conn.select_all(sql, "SQL", [bind], preparable: true)
+
+        conn.send(:execute_batch, [
+          %(INSERT INTO "#{name}" (id, n) VALUES ('b', 2)),
+          %(ALTER TABLE "#{name}" ADD COLUMN extra TEXT)
+        ])
+
+        expect(conn.select_all(sql, "SQL", [bind], preparable: true).columns).to include("extra")
+      end
+
+      it "keep their statements when a text value has a line that starts with a DDL verb" do
+        PreparedWidget.create!(id: "a", n: 1)
+        conn.select_all(%(SELECT * FROM "#{name}" WHERE "id" = $1), "SQL", [bind], preparable: true)
+        statements = conn.instance_variable_get(:@statements)
+
+        expect {
+          conn.execute(%(INSERT INTO "#{name}" (id, n, body) VALUES ('b', 2, 'Notes:\nDrop the old index')))
+        }.not_to change(statements, :length)
       end
 
       it "see the columns CONVERT COLLECTION declares" do
