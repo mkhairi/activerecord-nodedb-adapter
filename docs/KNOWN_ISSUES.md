@@ -10,8 +10,8 @@ only** — resolved issues are pruned (git history and the CHANGELOG
 keep the record).
 
 Last retested: **2026-12-06** (nodedb 0.7.0-dev). BUG-075 to BUG-080
-were retested against upstream `main` at `7d4db168f`, the other entries
-against `fb077ae98`. Everything tracked before `fb077ae98` is fixed and
+and the KV `create!` entry were retested against upstream `main` at
+`7d4db168f`, the other entries against `fb077ae98`. Everything tracked before `fb077ae98` is fixed and
 pruned except the entries below.
 
 One user-visible note: over **HTTP**, a projection whose output columns
@@ -67,9 +67,10 @@ You write idiomatic AR; the adapter swallows the workaround:
   helpers assume the `TIME_KEY` column is named `timestamp`.
 - **`DELETE` on a timeseries collection raises an error** — expire rows with
   `CREATE RETENTION POLICY`, or clear them with `TRUNCATE`.
-- **AR `create!` fails on a KV model** — NodeDB rejects `RETURNING` on a
-  KV collection inside an explicit transaction, and AR runs `create!` in
-  one. Write KV rows with `kv_set`.
+- **AR `create!` fails on a KV model that declares its key** — with
+  `self.primary_key = :key`, AR adds `RETURNING "key"` to the `INSERT`
+  and runs it in a transaction. NodeDB rejects `RETURNING` on a KV
+  collection inside an explicit transaction. Write KV rows with `kv_set`.
 - **Native transport decode gaps** — a timestamp arrives as
   `[<microseconds>]` and a geometry as its SRID (`4326`), with no
   coordinates. pgwire returns a `Time` and GeoJSON. Native decoding is on
@@ -77,11 +78,14 @@ You write idiomatic AR; the adapter swallows the workaround:
 
 ## Open, no workaround
 
-- **BUG-078 — AR bounded writes raise** — NodeDB rejects a parenthesized
-  column before `IN (SELECT ...)`, and AR emits that shape for
-  `relation.limit(n).delete_all` and `relation.limit(n).update_all`.
-  Load the ids first: `where(id: relation.limit(n).ids).delete_all`.
-  `where(id: other_relation).update_all` and `.delete_all` work.
+- **BUG-078 — AR bulk writes on ordered, limited, offset or joined
+  relations raise** — `update_all` and `delete_all` on a relation with
+  `order`, `limit`, `offset` or `joins` emit `("t"."id") IN (SELECT ...)`,
+  and NodeDB rejects a parenthesized column before `IN (SELECT ...)`. On
+  AR 8.1, `joins(...).update_all` emits `UPDATE ... FROM ... JOIN`
+  instead, which NodeDB also rejects. Load the ids first:
+  `where(id: relation.ids).delete_all`. `where(id: other_relation)`
+  with `update_all` or `delete_all` works.
 - **BUG-057 — `ROLLBACK AND CHAIN` unsupported** ("unsupported: statement
   type: ROLLBACK AND CHAIN") — surfaces when AR retries a failed nested
   transaction. `COMMIT AND CHAIN` is also unsupported. A translation shim
