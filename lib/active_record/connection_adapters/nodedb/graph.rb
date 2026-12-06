@@ -46,7 +46,9 @@ module NodeDB
           direction: direction
         )
         raw = NodeDB::Graph.silence_libpq_noise { connection.select_all(sql) }
-        payload = JSON.parse(raw.first&.fetch("result", "[]") || "[]")
+        # pgwire returns the result as JSON text, native as a decoded Hash.
+        payload = raw.first&.fetch("result", nil) || "[]"
+        payload = JSON.parse(payload) if payload.is_a?(String)
 
         ids =
           case payload

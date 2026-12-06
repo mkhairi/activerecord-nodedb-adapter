@@ -100,6 +100,19 @@ RSpec.describe "ActiveRecord over transport: native", :integration do
     end
   end
 
+  it "traverses a graph over native, where the result arrives decoded" do
+    graph = Class.new(ActiveRecord::Base) do
+      self.table_name = "nv_native_g_#{SecureRandom.hex(4)}"
+      include NodeDB::Graph
+    end
+    conn.create_collection(graph.table_name)
+    graph.graph_insert_edge(from: "a", to: "b", type: "k")
+
+    expect(graph.graph_traverse(from: "a", depth: 1)).to eq(["b"])
+  ensure
+    conn.drop_collection(graph.table_name, if_exists: true) if graph
+  end
+
   it "returns a real (possibly empty) row set for show_roles over native" do
     rows = conn.show_roles
     expect(rows).to be_an(Array)
