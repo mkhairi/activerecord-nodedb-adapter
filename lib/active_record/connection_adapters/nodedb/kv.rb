@@ -23,21 +23,21 @@ module NodeDB
         rows.first&.fetch("value")
       end
 
+      # NodeDB sets a TTL only at write time. A ttl in VALUES also applies
+      # when the key exists; SET ttl is rejected on a (key, value) collection.
+      # A write without ttl: clears an existing TTL. NodeDB stores a ttl of 0
+      # or less as no expiry, so it is rejected here.
       def kv_set(key, value, ttl: nil)
-        # NodeDB rejects a plain UPDATE on a (key, value) collection (BUG-072).
+        if ttl
+          ttl = Integer(ttl)
+          raise ArgumentError, "ttl must be a positive number of seconds, got #{ttl}" unless ttl.positive?
+        end
+        ttl_column, ttl_value = ttl ? [", ttl", ", #{ttl}"] : ["", ""]
         connection.execute(
-          "INSERT INTO #{table_name} (key, value) " \
-          "VALUES (#{connection.quote(key)}, #{connection.quote(value)}) " \
+          "INSERT INTO #{table_name} (key, value#{ttl_column}) " \
+          "VALUES (#{connection.quote(key)}, #{connection.quote(value)}#{ttl_value}) " \
           "ON CONFLICT (key) DO UPDATE SET value = #{connection.quote(value)}"
         )
-        if ttl
-          sql = NodeDB::SQL::KV.set_ttl(
-            table: table_name,
-            key: connection.quote(key),
-            ttl: ttl
-          )
-          connection.execute(sql)
-        end
         value
       end
 
