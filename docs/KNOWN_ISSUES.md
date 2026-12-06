@@ -9,7 +9,7 @@ comments). This list tracks the **latest upstream
 only** — resolved issues are pruned (git history and the CHANGELOG
 keep the record).
 
-Last retested: **2026-11-07** against upstream `main` at `4b7784861`
+Last retested: **2026-12-06** against upstream `main` at `fb077ae98`
 (nodedb 0.7.0-dev). Everything tracked before this build is fixed and
 pruned except the entries below.
 
@@ -41,28 +41,10 @@ You write idiomatic AR; the adapter swallows the workaround:
   aborts `rails db:migrate` before any migration runs. The adapter
   answers `current_database` from the connection's own dbname instead
   of asking the server. Remove once upstream implements the function.
-- **BUG-069 — qualified columns in `IN`, `NOT IN`, `BETWEEN`, `LIKE`
-  match zero rows** — AR qualifies every hash condition, so the adapter
-  strips a single-table statement's own qualifier before dispatch.
-  `where(id: [...])`, `find([...])`, `where(n: 1..5)` and `update_all` work
-  through AR on Rails 8.0+. These shapes keep their qualifier and stay
-  exposed: `FROM "t" AS "x"`, `FROM "t" "x"`, joins, CTEs, `UNION` with
-  another table, `INSERT ... SELECT`, a subquery on another table, and
-  every predicate of a statement whose subquery on another table refers
-  to the outer table. That last group is left alone because stripping
-  rebinds the reference to the inner table. Hand-written qualified SQL
-  sent past the adapter also stays exposed.
-- **BUG-074 — an aggregate ignores `LIMIT` in a derived table** —
-  `relation.limit(n).count` returns the count without the limit. No
-  workaround. `relation.limit(n).to_a.size` returns the correct count.
-- **BUG-070 — free-standing `BITEMPORAL` and `APPEND_ONLY` are ignored** —
-  `create_collection(bitemporal: true)` emits `WITH (bitemporal=true)`,
-  which takes effect. Collections created by an earlier adapter version
-  are not bitemporal and keep 300 seconds of history. Recreate them.
-- **BUG-072 — `UPDATE` fails on a `(key, value)` KV collection** — `kv_set`
-  writes through `INSERT ... ON CONFLICT`.
-- **BUG-073 — three text renderings of a vector** — the `Vector` type
-  casts all three.
+- **BUG-077 — prepared `INSERT ... RETURNING` breaks the protocol** —
+  over the extended query protocol NodeDB sends the returned row without
+  a row description. The adapter turns `prepared_statements` off, so AR
+  uses the simple protocol.
 - **Delete tombstones in bitemporal history** — NodeDB records a delete as
   a version that repeats the old values. `versions` and `history` hide it.
   Pass `include_tombstones: true` to see it.
@@ -91,16 +73,19 @@ You write idiomatic AR; the adapter swallows the workaround:
 
 ## Open, no workaround
 
-- **BUG-071 — a column named `version`, `user`, `current_date` or
-  `current_schema` resolves to the function** — `SELECT version` returns the
-  server version string, `WHERE version = 7` matches nothing, and
-  `SET version = version + 1` silently writes NULL. The others raise
-  "function does not exist" on read. Rename the column. `SELECT *` returns
-  the stored value. `schema_migrations` stays keyed on `id` for this reason.
-- **BUG-072, AR updates and TTL** — `record.update(value: ...)` on a model
-  over a `(key, value)` KV collection fails with "key holds a bare value",
-  and so does the `ttl:` option of `kv_set`.
+- **BUG-076 — AR `create!` fails on a KV or timeseries model** — DESCRIBE
+  lists an `id` column that the collection does not accept, so AR includes
+  it in the `INSERT`. Write KV rows with `kv_set` and timeseries rows with
+  raw SQL.
+- **BUG-078 — `UPDATE` and `DELETE` reject `IN (SELECT ...)`** —
+  `relation.limit(n).delete_all`, `relation.limit(n).update_all` and
+  `where(id: other_relation).update_all` raise. Load the ids first:
+  `where(id: relation.limit(n).ids).delete_all`.
+- **BUG-075 — edges survive `DROP COLLECTION`** — a collection recreated
+  with the same name returns the old edges from `MATCH` and
+  `GRAPH TRAVERSE`. Use a new collection name.
 - **BUG-057 — `ROLLBACK AND CHAIN` unsupported** ("unsupported: statement
   type: ROLLBACK AND CHAIN") — surfaces when AR retries a failed nested
-  transaction. A translation shim (`ROLLBACK; BEGIN`) is a possible future
-  adapter addition. Retested on `4b7784861`.
+  transaction. `COMMIT AND CHAIN` is also unsupported. A translation shim
+  (`ROLLBACK; BEGIN`) is a possible future adapter addition. Retested on
+  `fb077ae98`.

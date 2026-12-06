@@ -62,9 +62,9 @@ ActiveRecord::Base.connection.graph_stats      # tenant-wide, all collections
 
 ```sql
 GRAPH INSERT EDGE IN social_nodes FROM 'alice' TO 'bob' TYPE 'follows' PROPERTIES '{"since":2024}'
-GRAPH TRAVERSE FROM 'alice' DEPTH 2
+GRAPH TRAVERSE IN social_nodes FROM 'alice' DEPTH 2 DIRECTION both
 GRAPH ALGO PAGERANK ON social_nodes DAMPING 0.85 PERSONALIZATION {"alice":1.0,"bob":0.5}
-GRAPH DELETE EDGE FROM 'alice' TO 'bob' TYPE 'follows'
+GRAPH DELETE EDGE IN social_nodes FROM 'alice' TO 'bob' TYPE 'follows'
 SHOW GRAPH STATS 'social_nodes'
 ```
 
