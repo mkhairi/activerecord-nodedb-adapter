@@ -9,8 +9,9 @@ comments). This list tracks the **latest upstream
 only** — resolved issues are pruned (git history and the CHANGELOG
 keep the record).
 
-Last retested: **2026-12-06** against upstream `main` at `fb077ae98`
-(nodedb 0.7.0-dev). Everything tracked before this build is fixed and
+Last retested: **2026-12-06** (nodedb 0.7.0-dev). BUG-075 to BUG-080
+were retested against upstream `main` at `7d4db168f`, the other entries
+against `fb077ae98`. Everything tracked before `fb077ae98` is fixed and
 pruned except the entries below.
 
 One user-visible note: over **HTTP**, a projection whose output columns
@@ -66,6 +67,9 @@ You write idiomatic AR; the adapter swallows the workaround:
   helpers assume the `TIME_KEY` column is named `timestamp`.
 - **`DELETE` on a timeseries collection raises an error** — expire rows with
   `CREATE RETENTION POLICY`, or clear them with `TRUNCATE`.
+- **AR `create!` fails on a KV model** — NodeDB rejects `RETURNING` on a
+  KV collection inside an explicit transaction, and AR runs `create!` in
+  one. Write KV rows with `kv_set`.
 - **Native transport decode gaps** — a timestamp arrives as
   `[<microseconds>]` and a geometry as its SRID (`4326`), with no
   coordinates. pgwire returns a `Time` and GeoJSON. Native decoding is on
@@ -73,17 +77,11 @@ You write idiomatic AR; the adapter swallows the workaround:
 
 ## Open, no workaround
 
-- **BUG-076 — AR `create!` fails on a KV or timeseries model** — DESCRIBE
-  lists an `id` column that the collection does not accept, so AR includes
-  it in the `INSERT`. Write KV rows with `kv_set` and timeseries rows with
-  raw SQL.
-- **BUG-078 — `UPDATE` and `DELETE` reject `IN (SELECT ...)`** —
-  `relation.limit(n).delete_all`, `relation.limit(n).update_all` and
-  `where(id: other_relation).update_all` raise. Load the ids first:
-  `where(id: relation.limit(n).ids).delete_all`.
-- **BUG-075 — edges survive `DROP COLLECTION`** — a collection recreated
-  with the same name returns the old edges from `MATCH` and
-  `GRAPH TRAVERSE`. Use a new collection name.
+- **BUG-078 — AR bounded writes raise** — NodeDB rejects a parenthesized
+  column before `IN (SELECT ...)`, and AR emits that shape for
+  `relation.limit(n).delete_all` and `relation.limit(n).update_all`.
+  Load the ids first: `where(id: relation.limit(n).ids).delete_all`.
+  `where(id: other_relation).update_all` and `.delete_all` work.
 - **BUG-057 — `ROLLBACK AND CHAIN` unsupported** ("unsupported: statement
   type: ROLLBACK AND CHAIN") — surfaces when AR retries a failed nested
   transaction. `COMMIT AND CHAIN` is also unsupported. A translation shim
