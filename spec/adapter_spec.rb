@@ -139,8 +139,9 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter do
     end
   end
 
-  # NodeDB matches zero rows for a qualified column in IN, NOT IN, BETWEEN
-  # and LIKE, so the adapter strips the statement's own table qualifier.
+  # AR qualifies every hash condition. NodeDB used to match zero rows for a
+  # qualified column in IN, NOT IN, BETWEEN and LIKE; these guard the shapes
+  # AR sends, unchanged by the adapter.
   describe "qualified WHERE evaluation", :integration do
     let(:name) { "dequal_#{SecureRandom.hex(4)}" }
 
@@ -206,16 +207,6 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter do
       expect(DequalModel.where(label: [literal]).pluck(:label)).to eq([literal])
     end
 
-    it "leaves statements with a JOIN or an aliased FROM untouched" do
-      join = %(SELECT "a"."x" FROM "a" JOIN "b" ON "a"."id" = "b"."a_id")
-      aliased = %(SELECT "t"."x" FROM "orders" AS "t" WHERE "t"."x" = 1)
-      bare_alias = %(SELECT "t"."x" FROM "orders" "t" WHERE "t"."x" = 1)
-
-      expect(conn.send(:dequalify_single_table, join)).to eq(join)
-      expect(conn.send(:dequalify_single_table, aliased)).to eq(aliased)
-      expect(conn.send(:dequalify_single_table, bare_alias)).to eq(bare_alias)
-    end
-
     context "with a correlated subquery" do
       let(:other) { "dequal_other_#{SecureRandom.hex(4)}" }
 
@@ -246,7 +237,7 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter do
         expect(rows).to eq(["r1"])
       end
 
-      it "still dequalifies the outer predicates around an uncorrelated subquery" do
+      it "filters qualified outer predicates around an uncorrelated subquery" do
         ids = conn.select_values(<<~SQL.squish)
           SELECT "#{name}"."id" FROM "#{name}"
           WHERE "#{name}"."id" IN (SELECT "#{other}"."ref" FROM "#{other}") AND "#{name}"."label" IN ('alpha')
@@ -255,18 +246,18 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter do
         expect(ids).to eq(["r1"])
       end
 
-      it "still dequalifies a subquery that reads the same table" do
+      it "filters through a subquery that reads the same table" do
         rows = DequalModel.where(id: DequalModel.where(label: %w[alpha]).select(:id)).where(score: [7])
 
         expect(rows.pluck(:id)).to eq(["r1"])
       end
     end
 
-    it "dequalifies inside the count subquery that limit emits" do
+    it "counts a qualified IN inside the subquery that limit emits" do
       expect(DequalModel.where(id: %w[r1 r2]).limit(5).count).to eq(2)
     end
 
-    it "dequalifies behind a leading comment" do
+    it "filters a qualified IN behind a leading comment" do
       block = conn.select_values(%(/* tag */ SELECT "#{name}"."id" FROM "#{name}" WHERE "#{name}"."id" IN ('r1')))
       line = conn.select_values(%(-- tag\nSELECT "#{name}"."id" FROM "#{name}" WHERE "#{name}"."id" IN ('r1')))
 
@@ -284,13 +275,6 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter do
       SQL
 
       expect(rows).to eq([literal])
-    end
-
-    it "reads the target table outside literals and comments" do
-      sql = %(SELECT "a"."x" FROM "a" WHERE "a"."y" = 'from "zzz"' /* from "yyy" */ AND "a"."id" IN (1))
-
-      expect(conn.send(:dequalify_single_table, sql))
-        .to eq(%(SELECT "x" FROM "a" WHERE "y" = 'from "zzz"' /* from "yyy" */ AND "id" IN (1)))
     end
 
     it "qualified Arel range predicates find rows" do
