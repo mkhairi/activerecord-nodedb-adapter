@@ -39,7 +39,7 @@ handling and SQL building.
 
 | Area              | State |
 | ----------------- | ----- |
-| AR base adapter   | Working — extends PostgreSQLAdapter, simple-query mode |
+| AR base adapter   | Working — extends PostgreSQLAdapter, prepared statements over pgwire |
 | Migration DSL     | Working — `create_collection` (with `bitemporal:` flag on v0.3.0+), `create_vector_index`, `drop_collection` |
 | Model concerns    | Vector, Graph (with `graph_stats` on v0.3.0+), Timeseries, Spatial, KV, FTS |
 | Ops surface       | `show_stats` / `show_metrics` / `show_memory` / `show_roles` / `show_tenant` / `show_tenants` / `set_tenant` (v0.3.0+) |
@@ -458,8 +458,8 @@ end
 
 ### Implemented
 - [x] Connection adapter that registers under `adapter: nodedb`
-- [x] Simple-query mode (NodeDB does not implement extended-query
-      `RowDescription` for prepared statements)
+- [x] Prepared statements over pgwire. Native connections use the simple
+      protocol, because the native shim has no `prepare`.
 - [x] `database_version` via libpq's stock `PQserverVersion()` path — AR's
       PG version guards pass unmodified
 - [x] `nodedb_version` introspection from `SHOW server_version`

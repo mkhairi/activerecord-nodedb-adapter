@@ -99,11 +99,11 @@ module ActiveRecord
         end
       end
 
-      # NodeDB's pgwire does not support the extended query protocol —
-      # it sends DataRow without a prior RowDescription in prepared statement
-      # responses. Force simple query mode so AR never calls exec_prepared.
-      def prepared_statements
-        false
+      # pgwire runs prepared statements. The native shim has no `prepare`,
+      # so native connections default to the simple protocol. An explicit
+      # `prepared_statements:` in the database config still wins.
+      private def default_prepared_statements
+        !native_transport?
       end
 
       # BUG-064 workaround: NodeDB has no `current_database()`, so AR's

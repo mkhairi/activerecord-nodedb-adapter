@@ -63,6 +63,10 @@ RSpec.describe "ActiveRecord over transport: native", :integration do
     expect(conn.active?).to be(true)
   end
 
+  it "keeps prepared statements off, because the shim has no prepare" do
+    expect(conn.prepared_statements).to be(false)
+  end
+
   it "INSERTs and SELECTs a model by primary key" do
     NativeWidget.create!(id: "a1", name: "alpha", score: 7)
     found = NativeWidget.find("a1")
