@@ -2,8 +2,8 @@
 
 > ## ⚠️ ALPHA — DO NOT USE IN PRODUCTION
 >
-> Version: **`0.1.0.alpha.13`**. Requires NodeDB **0.7.0-dev or newer**
-> (verified against upstream `main` at `4b7784861`) and
+> Version: **`0.1.0.alpha.13`**. Requires NodeDB **0.7.0-dev**, upstream
+> `main` at `c8d9071f0` or newer, and
 > `nodedb-ruby >= 0.1.0.alpha.11`.
 >
 > This adapter is **experimental and unaudited**. It has **never been used or
@@ -43,10 +43,10 @@ handling and SQL building.
 | Migration DSL     | Working — `create_collection` (with `bitemporal:` flag on v0.3.0+), `create_vector_index`, `drop_collection` |
 | Model concerns    | Vector, Graph (with `graph_stats` on v0.3.0+), Timeseries, Spatial, KV, FTS |
 | Ops surface       | `show_stats` / `show_metrics` / `show_memory` / `show_roles` / `show_tenant` / `show_tenants` / `set_tenant` (v0.3.0+) |
-| Test suite        | 154 examples against live NodeDB, green on `4b7784861` |
+| Test suite        | 178 examples against live NodeDB, green on `c8d9071f0` |
 | Rails versions    | 8.0+, verified on 8.1.3 |
 | Ruby versions     | 3.2+ (developed on 4.0.1) |
-| NodeDB versions   | **0.7.0-dev+** (latest retest 2026-11-07 against `main` at `4b7784861`) |
+| NodeDB versions   | **0.7.0-dev**, `main` at `c8d9071f0` or newer (latest retest 2026-12-07) |
 | Sample app        | [mkhairi/nodedb-on-rails](https://github.com/mkhairi/nodedb-on-rails) (Rails 8.1, full CRUD demo across every NodeDB engine + ops dashboard + personalized PageRank + bitemporal AuditLog) |
 
 ## Installation
@@ -443,9 +443,10 @@ end
 
 - Ruby 3.2+
 - Rails 8.0 or 8.1 (verified on 8.1.3). 8.2 is not supported yet.
-- **NodeDB 0.7.0-dev or newer**, pgwire on port 6432 (and 6433 for the
-  native transport). Verified against upstream `main` at `4b7784861`.
-  Earlier builds are untested.
+- **NodeDB 0.7.0-dev**, upstream `main` at `c8d9071f0` or newer, pgwire
+  on port 6432 (and 6433 for the native transport). Builds up to
+  `7d4db168f` have no `current_database()`, so `rails db:migrate` fails
+  on them.
   - A pre-0.4 data directory makes the daemon panic at boot — start
     with a fresh one.
   - There is no `fts` engine — use `create_fts`.
@@ -517,7 +518,7 @@ Moved to [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md) — NodeDB-side
 quirks grouped by user impact (resolved upstream, adapter-compensated,
 requires awareness, open). Per-bug reproductions and workaround history
 live in the [issue tracker](https://github.com/mkhairi/activerecord-nodedb-adapter/issues?q=%22%5Bupstream%3ANodeDB%5D%22).
-Last retested 2026-11-07 against upstream `4b7784861`.
+Last retested 2026-12-07 against upstream `c8d9071f0`.
 
 ## License
 

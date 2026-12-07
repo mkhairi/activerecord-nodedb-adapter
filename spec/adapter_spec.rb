@@ -12,14 +12,10 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter do
   end
 
   describe "#current_database", :integration do
-    # BUG-064 workaround: the server has no current_database() function.
-    it "answers from the connection parameters, not the server" do
-      expect { conn.query_value("SELECT current_database()", "SCHEMA") }
-        .to raise_error(ActiveRecord::StatementInvalid, /current_database/)
-
+    it "is answered by the server with the connected database" do
       dbname = conn.instance_variable_get(:@connection_parameters)[:dbname]
+      expect(conn.query_value("SELECT current_database()")).to eq(dbname.to_s)
       expect(conn.current_database).to eq(dbname.to_s)
-      expect(conn.current_database).not_to be_empty
     end
   end
 
