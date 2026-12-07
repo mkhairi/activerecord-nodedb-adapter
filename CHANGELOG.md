@@ -8,6 +8,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pre-`1.0` alpha line: APIs may change between alpha releases without
 deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
+## [0.1.0.alpha.14] — 2026-12-07
+
+Tracks NodeDB upstream 0.7.0-dev at `c8d9071f0`. Requires NodeDB
+upstream `main` at `c8d9071f0` or newer, `nodedb-ruby >= 0.1.0.alpha.11`
+and `activerecord >= 8.0, < 8.2.a`.
+
+### Added
+
+- `prepared_statements: true` in the database config turns prepared
+  statements on over pgwire. They stay off by default. Over the
+  extended protocol, NodeDB drops undeclared schemaless fields from
+  `SELECT *`. It also keeps a prepared statement's old columns after
+  DDL. For a connection that opts in, DDL sent through any entry point
+  clears that connection's statement pool. alpha.13 ignored this
+  option, so a config that already sets it to `true` now takes effect.
+  The native transport has no `prepare`: setting the option there
+  raises `NoMethodError`. (#223, #228)
+
+### Changed
+
+- NodeDB builds up to `7d4db168f` are not supported: they have no
+  `current_database()`, and `rails db:migrate` fails on them. (#229)
+- `activerecord` is capped below 8.2. Rails 8.2 and its prereleases are
+  excluded. (#206)
+- A Hash assigned to a JSON attribute reads back with String keys, as in
+  stock AR. (#205)
+
+### Fixed
+
+- `VECTOR(n)` columns read as `Array<Float>` and `GEOMETRY` columns go
+  through the geometry caster. `attribute :embedding, :vector` and
+  `:geometry` no longer raise `Unknown type`. In-place edits to JSON
+  attributes are saved. (#205)
+- `kv_set(ttl:)` writes the TTL in the same `INSERT ... ON CONFLICT`.
+  A non-numeric TTL, or one of 0 or less, raises. (#214)
+- `graph_traverse` works over the native transport. (#214)
+
+### Removed
+
+- The single-table qualifier rewrite (`perform_query` override).
+  Upstream evaluates qualified `IN`, `NOT IN`, `BETWEEN` and `LIKE`
+  itself. (#214)
+- The `current_database` override. Upstream answers
+  `SELECT current_database()` itself. (#229)
+
+### Tooling
+
+- The gem packages only tracked top-level docs. A daemon-less spec
+  fails if `spec.files` would ship a gitignored file. (#207)
+
 ## [0.1.0.alpha.13] — 2026-11-07
 
 Tracks NodeDB upstream 0.7.0-dev at `4b7784861`. Requires
