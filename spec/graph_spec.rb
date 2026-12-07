@@ -33,6 +33,23 @@ RSpec.describe NodeDB::Graph, :integration do
     expect(result).to include("carol")
   end
 
+  it "follows the edge direction" do
+    # Unique ids, so edges left on a reused id cannot reach this example.
+    a, b, c = %w[a b c].map { |p| "#{p}_#{SecureRandom.hex(4)}" }
+    conn.execute("INSERT INTO #{collection_name} (id, name) VALUES ('#{a}', 'A'), ('#{b}', 'B'), ('#{c}', 'C')")
+    TestSocial.graph_insert_edge(from: a, to: b, type: "knows")
+    TestSocial.graph_insert_edge(from: b, to: c, type: "knows")
+
+    expect(TestSocial.graph_traverse(from: b, direction: :outbound)).to contain_exactly(c)
+    expect(TestSocial.graph_traverse(from: b, direction: :in)).to contain_exactly(a)
+    expect(TestSocial.graph_traverse(from: b)).to contain_exactly(a, c)
+  end
+
+  it "rejects an unknown direction before querying" do
+    expect { TestSocial.graph_traverse(from: "bob", direction: :sideways) }
+      .to raise_error(ArgumentError, /direction/)
+  end
+
   it "runs pagerank" do
     result = TestSocial.graph_algo(:pagerank, damping: 0.85, iterations: 10, tolerance: 1e-4)
     expect(result.length).to be > 0
