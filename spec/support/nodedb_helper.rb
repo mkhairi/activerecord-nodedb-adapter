@@ -8,10 +8,8 @@ module NodedbHelper
   rescue
     nil
   end
-  # The bootstrapped database is named `default`. pgwire accepts any name
-  # and binds the default anyway, but the native transport resolves the
-  # name against the catalog and rejects an unknown one, so the specs use
-  # the real name for both. Every spec already isolates itself with a
+  # The bootstrapped database is named `default`. Both transports reject
+  # an unknown database name, so the specs use the real name. Every spec already isolates itself with a
   # random-suffixed collection it drops afterwards, so a dedicated test
   # database buys nothing.
   NODEDB_URL = ENV.fetch("NODEDB_URL", "postgres://nodedb:#{SUPERUSER_PASSWORD}@localhost:6432/default")

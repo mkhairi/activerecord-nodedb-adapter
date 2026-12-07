@@ -27,9 +27,9 @@ bundle exec rspec
 ```
 
 Requires a live NodeDB on `localhost:6432` (and `:6433` for the native
-transport specs); the suite targets the **default `nodedb` database**
-by convention (CREATE DATABASE'd databases were unusable for most of
-the alpha, since fixed upstream; `NODEDB_URL` overrides). Must stay 0 failures, 0 pending before any PR
+transport specs); the suite targets the bootstrapped database, named
+**`default`**, by convention (CREATE DATABASE'd databases were unusable
+for most of the alpha, since fixed upstream; `NODEDB_URL` overrides). Must stay 0 failures, 0 pending before any PR
 merges. New behaviour requires a spec; new NodeDB workaround requires
 a spec that asserts the workaround's effect (not just "doesn't
 crash").
