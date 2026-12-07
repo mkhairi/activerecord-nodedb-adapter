@@ -8,7 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pre-`1.0` alpha line: APIs may change between alpha releases without
 deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
-## [Unreleased]
+## [0.1.0.alpha.17] — 2026-12-08
+
+Tracks NodeDB upstream 0.7.0-dev at `c8d9071f0`. Requires NodeDB
+upstream `main` at `c8d9071f0` or newer, `nodedb-ruby >= 0.1.0.alpha.12`
+and `activerecord >= 8.0, < 8.2.a`. The requirements are unchanged from
+alpha.16.
 
 ### Added
 
@@ -16,11 +21,13 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   bootstrapped `default` database and runs `CREATE DATABASE`. A database
   that exists is reported and skipped, over pgwire and native. It needs
   a build where `CREATE DATABASE` works, checked on `c8d9071f0` as the
-  superuser. On any other error the task aborts.
+  superuser. On any other error the task aborts. Over native,
+  `bin/rails db:prepare` does not create a missing database. Run
+  `bin/rails db:create` first. (#241)
 
 ### Fixed
 
-- `bin/rails db:drop` no longer calls the database a singleton.
+- `bin/rails db:drop` no longer calls the database a singleton. (#240)
 
 ## [0.1.0.alpha.16] — 2026-12-08
 
