@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pre-`1.0` alpha line: APIs may change between alpha releases without
 deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
+## [Unreleased]
+
+### Changed
+
+- Requires `nodedb-ruby >= 0.1.0.alpha.12`. On alpha.11,
+  `graph_traverse` with `:inbound` or `:outbound` fails with a parse
+  error. The default `:both` now returns inbound neighbours too.
+
 ## [0.1.0.alpha.14] — 2026-12-07
 
 Tracks NodeDB upstream 0.7.0-dev at `c8d9071f0`. Requires NodeDB
