@@ -17,11 +17,13 @@ module ActiveRecord
         def create(*)
           # Succeed without creating anything, so `db:create` in CI and boot
           # scripts does not abort.
-          $stdout.puts "[nodedb] db:create — singleton database; skipping CREATE."
+          name = db_config.database
+          $stdout.puts "[nodedb] db:create skipped: the adapter does not create databases. " \
+            "If #{name} does not exist, run CREATE DATABASE #{name} in psql."
         end
 
         def drop(*)
-          $stdout.puts "[nodedb] db:drop — singleton database; skipping DROP."
+          $stdout.puts "[nodedb] db:drop skipped: the adapter does not drop databases."
         end
 
         def purge(*)
