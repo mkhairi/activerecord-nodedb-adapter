@@ -99,6 +99,14 @@ module ActiveRecord
         end
       end
 
+      # True when DESCRIBE reports schemaless document storage, false for
+      # every other engine. A DESCRIBE error raises.
+      def schemaless_collection?(table_name)
+        query(NodeDB::SQL::Collection.describe(table_name), "SCHEMA").any? do |row|
+          row[0].to_s == "__storage" && row[1].to_s == "document_schemaless"
+        end
+      end
+
       # Off by default. Over the extended protocol, NodeDB drops the
       # undeclared fields of a schemaless collection from `SELECT *`, and a
       # prepared statement keeps its old columns after DDL, with no error in

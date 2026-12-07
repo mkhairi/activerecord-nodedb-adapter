@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pre-`1.0` alpha line: APIs may change between alpha releases without
 deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
+## [Unreleased]
+
+### Fixed
+
+- A model on a schemaless collection writes the attributes it declares
+  with `attribute`. `DESCRIBE` reports only `id` there, so `create!` left
+  those fields out of the `INSERT`, and `update!` of one of them sent no
+  `UPDATE`. Both still returned success. Other engines keep stock
+  behaviour. (#237)
+
 ## [0.1.0.alpha.15] — 2026-12-07
 
 Tracks NodeDB upstream 0.7.0-dev at `c8d9071f0`. Requires NodeDB

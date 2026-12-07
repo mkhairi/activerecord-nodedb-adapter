@@ -57,6 +57,25 @@ RSpec.describe "ActiveRecord over transport: native", :integration do
     end
   }
 
+  it "writes declared attributes on a schemaless collection" do
+    sl = "nv_sl_#{SecureRandom.hex(4)}"
+    conn.create_collection(sl)
+    tname = sl
+    stub_const("NativePerson", Class.new(ActiveRecord::Base) do
+      self.table_name = tname
+      self.primary_key = "id"
+      attribute :id, :string
+      attribute :name, :string
+    end)
+
+    NativePerson.create!(id: "a", name: "Alice")
+    expect(conn.select_value("SELECT name FROM #{sl} WHERE id = 'a'")).to eq("Alice")
+    NativePerson.find("a").update!(name: "Alicia")
+    expect(conn.select_value("SELECT name FROM #{sl} WHERE id = 'a'")).to eq("Alicia")
+  ensure
+    conn.drop_collection(sl, if_exists: true)
+  end
+
   it "is connected through the native shim" do
     raw = conn.send(:any_raw_connection)
     expect(raw).to be_a(ActiveRecord::ConnectionAdapters::Nodedb::NativePGCompat)
