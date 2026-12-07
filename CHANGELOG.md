@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pre-`1.0` alpha line: APIs may change between alpha releases without
 deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
+## [Unreleased]
+
+### Fixed
+
+- `bin/rails db:create` and `db:drop` no longer call the database a
+  singleton. `db:create` names the `CREATE DATABASE` statement to run
+  in psql.
+
 ## [0.1.0.alpha.16] — 2026-12-08
 
 Tracks NodeDB upstream 0.7.0-dev at `c8d9071f0`. Requires NodeDB
