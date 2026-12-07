@@ -62,6 +62,15 @@ module NodedbHelper
         nil
       end
     end
+    sweep_leaked_databases!(conn)
+  end
+
+  # database_tasks_spec creates `ar_tasks_*` databases. A killed run
+  # leaves them behind, so the suite sweep drops them by name.
+  def self.sweep_leaked_databases!(conn)
+    conn.select_rows("SHOW DATABASES").map(&:first).grep(/\Aar_tasks_/).each do |name|
+      conn.execute("DROP DATABASE IF EXISTS #{conn.quote_column_name(name)}")
+    end
   end
 end
 
