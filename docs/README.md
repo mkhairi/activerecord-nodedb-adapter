@@ -40,6 +40,17 @@ docker run -d \
   farhansyah/nodedb:latest
 ```
 
+### 4. Create the databases
+
+Both databases must exist before Rails connects. `bin/rails db:create` is a
+no-op. The daemon bootstraps a database named `default`. Use it, or create
+your own:
+
+```bash
+psql -h localhost -p 6432 -U nodedb -d default -c "CREATE DATABASE myapp"
+psql -h localhost -p 6432 -U nodedb -d default -c "CREATE DATABASE myapp_test"
+```
+
 ## Engines
 
 | Engine | Module | Guide |
