@@ -8,15 +8,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pre-`1.0` alpha line: APIs may change between alpha releases without
 deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
-## [Unreleased]
+## [0.1.0.alpha.16] — 2026-12-08
+
+Tracks NodeDB upstream 0.7.0-dev at `c8d9071f0`. Requires NodeDB
+upstream `main` at `c8d9071f0` or newer, `nodedb-ruby >= 0.1.0.alpha.12`
+and `activerecord >= 8.0, < 8.2.a`. The requirements are unchanged from
+alpha.15.
 
 ### Fixed
 
 - A model on a schemaless collection writes the attributes it declares
-  with `attribute`. `DESCRIBE` reports only `id` there, so `create!` left
-  those fields out of the `INSERT`, and `update!` of one of them sent no
+  with `attribute`. `DESCRIBE` reports only `id` there. So `create!` left
+  those fields out of the `INSERT`. An `update!` of one of them sent no
   `UPDATE`. Both still returned success. Other engines keep stock
-  behaviour. (#237)
+  behaviour. (#238)
 
 ## [0.1.0.alpha.15] — 2026-12-07
 
