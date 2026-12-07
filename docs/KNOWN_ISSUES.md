@@ -44,7 +44,8 @@ You write idiomatic AR; the adapter swallows the workaround:
   subclasses use `CREATE COLLECTION` + raw unqualified SQL (the
   metadata collection is keyed on NodeDB's mandatory `id` column);
   `rails db:migrate`, `db:schema:load`, and `db:prepare` work
-  normally.
+  normally. Over native, `db:prepare` does not create a missing
+  database.
 - **GRAPH TRAVERSE / INSERT EDGE quirks** — JSON-array row parsed and
   `IN 'collection'` threaded automatically by the `Graph` concern;
   harmless libpq stderr noise filtered by `Graph.silence_libpq_noise`.
