@@ -99,11 +99,13 @@ module ActiveRecord
         end
       end
 
-      # pgwire runs prepared statements. The native shim has no `prepare`,
-      # so native connections default to the simple protocol. An explicit
-      # `prepared_statements:` in the database config still wins.
+      # Off by default. Over the extended protocol, NodeDB drops the
+      # undeclared fields of a schemaless collection from `SELECT *`, and a
+      # prepared statement keeps its old columns after DDL, with no error in
+      # either case. `prepared_statements: true` in the database config turns
+      # them on over pgwire. The native shim has no `prepare`.
       private def default_prepared_statements
-        !native_transport?
+        false
       end
 
       # BUG-064 workaround: NodeDB has no `current_database()`, so AR's
