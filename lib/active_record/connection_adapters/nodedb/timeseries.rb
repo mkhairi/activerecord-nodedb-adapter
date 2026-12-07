@@ -6,7 +6,7 @@ module NodeDB
   #     self.primary_key = nil  # timeseries collections have no surrogate PK
   #   end
   #
-  #   Metric.since(1.hour.ago).order(:ts)
+  #   Metric.since(1.hour.ago).order(:timestamp)
   #   Metric.select(Metric.time_bucket("5 minutes")).group("bucket")
   module Timeseries
     extend ActiveSupport::Concern
