@@ -12,24 +12,28 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 Tracks NodeDB upstream 0.7.0-dev at `c8d9071f0`. Requires NodeDB
 upstream `main` at `c8d9071f0` or newer, `nodedb-ruby >= 0.1.0.alpha.11`
-and `activerecord >= 8.0, < 8.2`.
+and `activerecord >= 8.0, < 8.2.a`.
 
 ### Added
 
 - `prepared_statements: true` in the database config turns prepared
-  statements on over pgwire. They stay off by default, because NodeDB
-  drops undeclared schemaless fields from an extended-protocol
-  `SELECT *` and keeps a prepared statement's old columns after DDL.
-  For a connection that opts in, DDL sent through any entry point
-  clears that connection's statement pool. The native transport keeps
-  the simple protocol. (#223, #228)
+  statements on over pgwire. They stay off by default. Over the
+  extended protocol, NodeDB drops undeclared schemaless fields from
+  `SELECT *`. It also keeps a prepared statement's old columns after
+  DDL. For a connection that opts in, DDL sent through any entry point
+  clears that connection's statement pool. alpha.13 ignored this
+  option, so a config that already sets it to `true` now takes effect.
+  The native transport has no `prepare`: setting the option there
+  raises `NoMethodError`. (#223, #228)
 
 ### Changed
 
 - NodeDB builds up to `7d4db168f` are not supported: they have no
   `current_database()`, and `rails db:migrate` fails on them. (#229)
-- `activerecord` is capped below 8.2. A daemon-less canary spec fails
-  when AR's `perform_query` signature changes. (#206)
+- `activerecord` is capped below 8.2. Rails 8.2 and its prereleases are
+  excluded. (#206)
+- A Hash assigned to a JSON attribute reads back with String keys, as in
+  stock AR. (#205)
 
 ### Fixed
 
@@ -38,7 +42,7 @@ and `activerecord >= 8.0, < 8.2`.
   `:geometry` no longer raise `Unknown type`. In-place edits to JSON
   attributes are saved. (#205)
 - `kv_set(ttl:)` writes the TTL in the same `INSERT ... ON CONFLICT`.
-  A TTL of 0 or less raises. (#214)
+  A non-numeric TTL, or one of 0 or less, raises. (#214)
 - `graph_traverse` works over the native transport. (#214)
 
 ### Removed
