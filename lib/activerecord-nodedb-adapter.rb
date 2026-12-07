@@ -12,6 +12,9 @@ ActiveRecord::ConnectionAdapters.register(
 # the `/nodedb/` pattern. The task class subclasses PostgreSQLDatabaseTasks
 # and no-ops the CREATE/DROP database pieces.
 ActiveSupport.on_load(:active_record) do
+  require "active_record/connection_adapters/nodedb/schemaless_attributes"
+  include NodeDB::SchemalessAttributes
+
   require "active_record/connection_adapters/nodedb/database_tasks"
   ActiveRecord::Tasks::DatabaseTasks.register_task(
     /nodedb/,

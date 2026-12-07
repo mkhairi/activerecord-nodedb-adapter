@@ -377,7 +377,9 @@ with a `before_create { self.id ||= SecureRandom.uuid }`.
 Columns declared `VECTOR(n)`, `GEOMETRY` or `JSON` cast automatically from
 the schema: a vector reads as `Array<Float>`, and in-place edits to a JSON
 value are saved. Declare an attribute only for a column NodeDB does not
-declare, such as a field of a schemaless collection:
+declare, such as a field of a schemaless collection. On a schemaless
+collection the adapter writes every declared attribute, so do not declare
+one there that is meant to stay unsaved:
 
 ```ruby
 class Article < ApplicationRecord
