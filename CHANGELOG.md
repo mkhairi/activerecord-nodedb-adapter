@@ -8,13 +8,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pre-`1.0` alpha line: APIs may change between alpha releases without
 deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
-## [Unreleased]
+## [0.1.0.alpha.15] — 2026-12-07
+
+Tracks NodeDB upstream 0.7.0-dev at `c8d9071f0`. Requires NodeDB
+upstream `main` at `c8d9071f0` or newer, `nodedb-ruby >= 0.1.0.alpha.12`
+and `activerecord >= 8.0, < 8.2.a`.
 
 ### Changed
 
 - Requires `nodedb-ruby >= 0.1.0.alpha.12`. On alpha.11,
   `graph_traverse` with `:inbound` or `:outbound` fails with a parse
   error. The default `:both` now returns inbound neighbours too.
+  (#231)
+- `graph_traverse` raises `ArgumentError` on an unknown direction. It
+  also accepts `:in` and `:out`.
+- `search_vector` raises `ArgumentError` on a nil, non-numeric, NaN,
+  infinite or empty embedding. It no longer searches on `0.0`.
+- `connection_pool >= 2.5.4` is required through `nodedb-ruby`.
+
+### Fixed
+
+- `since` and `until_time` keep milliseconds. Boundaries are exact.
+- `transport: native`: a streamed response that ends in an error
+  raises instead of returning truncated rows. A request that fails
+  mid-read closes its socket.
+
+### Security
+
+- `time_bucket` no longer allows SQL injection through the interval or
+  `as:`. It raises `ArgumentError` unless the interval holds only
+  digits, letters and spaces and `as:` is a bare identifier. `1.5h` now
+  raises.
+- `transport: native`: `inspect` on the connection no longer prints the
+  password.
 
 ## [0.1.0.alpha.14] — 2026-12-07
 
