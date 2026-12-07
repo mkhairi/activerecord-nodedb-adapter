@@ -9,9 +9,9 @@ comments). This list tracks the **latest upstream
 only** — resolved issues are pruned (git history and the CHANGELOG
 keep the record).
 
-Last retested: **2026-12-07** (nodedb 0.7.0-dev). BUG-075 to BUG-080,
+Last retested: **2026-12-07** (nodedb 0.7.0-dev). BUG-078,
 BUG-087 to BUG-089 and the KV `create!` entry were retested against
-upstream `main` at `7d4db168f`, the other entries against `fb077ae98`. Everything tracked before `fb077ae98` is fixed and
+upstream `main` at `c8d9071f0`, the other entries against `fb077ae98`. Everything tracked before `fb077ae98` is fixed and
 pruned except the entries below.
 
 One user-visible note: over **HTTP**, a projection whose output columns
@@ -37,11 +37,6 @@ You write idiomatic AR; the adapter swallows the workaround:
   `advisory_lock_exists?`, and `NODEDB_ADVISORY_LOCK_PREFIX`
   namespacing. Caveat: not session-scoped — a crashed holder's lock
   is stolen after `advisory_lock_ttl` seconds (config, default 3600).
-- **BUG-064 — `current_database()` missing** — AR's stock
-  `SELECT current_database()` raises `PG::UndefinedFunction`, which
-  aborts `rails db:migrate` before any migration runs. The adapter
-  answers `current_database` from the connection's own dbname instead
-  of asking the server. Remove once upstream implements the function.
 - **Delete tombstones in bitemporal history** — NodeDB records a delete as
   a version that repeats the old values. `versions` and `history` hide it.
   Pass `include_tombstones: true` to see it.
@@ -106,8 +101,3 @@ You write idiomatic AR; the adapter swallows the workaround:
   instead, which NodeDB also rejects. Load the ids first:
   `where(id: relation.ids).delete_all`. `where(id: other_relation)`
   with `update_all` or `delete_all` works.
-- **BUG-057 — `ROLLBACK AND CHAIN` unsupported** ("unsupported: statement
-  type: ROLLBACK AND CHAIN") — surfaces when AR retries a failed nested
-  transaction. `COMMIT AND CHAIN` is also unsupported. A translation shim
-  (`ROLLBACK; BEGIN`) is a possible future adapter addition. Retested on
-  `fb077ae98`.

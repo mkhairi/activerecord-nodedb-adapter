@@ -63,6 +63,10 @@ RSpec.describe "ActiveRecord over transport: native", :integration do
     expect(conn.active?).to be(true)
   end
 
+  it "gets current_database from the server over native" do
+    expect(conn.current_database).to eq(NodedbHelper::NODEDB_DATABASE)
+  end
+
   it "keeps prepared statements off, because the shim has no prepare" do
     expect(conn.prepared_statements).to be(false)
   end
