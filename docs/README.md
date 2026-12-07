@@ -42,14 +42,16 @@ docker run -d \
 
 ### 4. Create the databases
 
-Both databases must exist before Rails connects. `bin/rails db:create` is a
-no-op. The daemon bootstraps a database named `default`. Use it, or create
-your own:
+The daemon bootstraps a database named `default`. Use it, or create
+`myapp` and `myapp_test`:
 
 ```bash
-psql -h localhost -p 6432 -U nodedb -d default -c "CREATE DATABASE myapp"
-psql -h localhost -p 6432 -U nodedb -d default -c "CREATE DATABASE myapp_test"
+bin/rails db:create
 ```
+
+`db:create` connects to `default` and runs `CREATE DATABASE` for each
+configured database. A database that exists is reported and skipped.
+`bin/rails db:drop` drops nothing.
 
 ## Engines
 

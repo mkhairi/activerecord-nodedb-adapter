@@ -10,11 +10,17 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Added
+
+- `bin/rails db:create` creates the database. It connects to the
+  bootstrapped `default` database and runs `CREATE DATABASE`. A database
+  that exists is reported and skipped, over pgwire and native. It needs
+  a build where `CREATE DATABASE` works, checked on `c8d9071f0` as the
+  superuser. On any other error the task aborts.
+
 ### Fixed
 
-- `bin/rails db:create` and `db:drop` no longer call the database a
-  singleton. `db:create` names the `CREATE DATABASE` statement to run
-  in psql.
+- `bin/rails db:drop` no longer calls the database a singleton.
 
 ## [0.1.0.alpha.16] — 2026-12-08
 

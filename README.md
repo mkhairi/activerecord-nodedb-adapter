@@ -92,13 +92,12 @@ default: &default
   password: <%= ENV["NODEDB_PASSWORD"] %>
 ```
 
-The database must exist before Rails connects. `bin/rails db:create` is a
-no-op. The daemon bootstraps a database named `default`. Use it, or create
-your own first:
-
-```bash
-psql -h localhost -p 6432 -U nodedb -d default -c "CREATE DATABASE myapp"
-```
+The daemon bootstraps a database named `default`. Use it, or create your
+own with `bin/rails db:create`. It connects to `default` and runs
+`CREATE DATABASE`. A database that exists is reported and skipped.
+It needs a build where `CREATE DATABASE` works, checked on `c8d9071f0` as
+the superuser. On any other error the task aborts. `bin/rails db:drop`
+drops nothing.
 
 The standard `migration_error: :page_load` Rails default works — the
 adapter ships NodeDB-aware `SchemaMigration` and `InternalMetadata`

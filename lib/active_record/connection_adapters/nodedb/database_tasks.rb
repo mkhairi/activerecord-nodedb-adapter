@@ -5,21 +5,30 @@ module ActiveRecord
     module Nodedb
       # Database tasks for `bin/rails db:*` (create, drop, schema dump, ...).
       #
-      # The adapter does not manage databases: `db:create` and `db:drop` are
-      # no-ops, and the configured name must already exist, or the connection
-      # fails. The daemon bootstraps a database named `default`. Structure
-      # dump/load go through `db/schema.rb` via our SchemaDumper (#26).
+      # `db:create` runs CREATE DATABASE from the bootstrapped `default`
+      # database. `db:drop` drops nothing. Structure dump/load go through
+      # `db/schema.rb` via our SchemaDumper (#26).
       #
       # PG's task class handles `db:migrate`, `db:rollback`,
       # `db:migrate:status`, `db:seed`, charset, etc. correctly already.
-      # We subclass to no-op the database-creation pieces and keep the rest.
+      # We subclass to replace create, drop and purge, and keep the rest.
       class DatabaseTasks < ActiveRecord::Tasks::PostgreSQLDatabaseTasks
-        def create(*)
-          # Succeed without creating anything, so `db:create` in CI and boot
-          # scripts does not abort.
-          name = db_config.database
-          $stdout.puts "[nodedb] db:create skipped: the adapter does not create databases. " \
-            "If #{name} does not exist, run CREATE DATABASE #{name} in psql."
+        # The daemon bootstraps this database. CREATE DATABASE runs from it,
+        # as PostgreSQL's tasks run it from `postgres`.
+        MAINTENANCE_DATABASE = "default"
+
+        # NodeDB rejects the ENCODING clause that PostgreSQL's
+        # create_database adds, so the statement is sent bare. An existing
+        # database raises ActiveRecord::DatabaseAlreadyExists.
+        def create(connection_already_established = false)
+          establish_connection(configuration_hash.merge(database: MAINTENANCE_DATABASE)) unless connection_already_established
+          connection.execute("CREATE DATABASE #{connection.quote_column_name(db_config.database)}")
+          establish_connection
+        rescue ActiveRecord::StatementInvalid => e
+          # The native transport carries the SQLSTATE only in the message.
+          raise unless e.message.match?(/(?:\A|\s)42P04:/)
+
+          raise ActiveRecord::DatabaseAlreadyExists, e.message
         end
 
         def drop(*)
