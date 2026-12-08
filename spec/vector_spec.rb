@@ -56,6 +56,13 @@ RSpec.describe NodeDB::Vector, :integration do
     expect(distances).to eq(distances.sort)
   end
 
+  it "returns only rows that match the filter" do
+    results = TestArticle.search_vector(:embedding, [0.1, 0.2, 0.3], limit: 1,
+      filter: "title = 'Deep Learning'")
+    expect(results.map { |r| r["id"] }).to eq(["a2"])
+    expect(results.first).to include("surrogate" => a_kind_of(Integer), "distance" => a_kind_of(Float))
+  end
+
   it "binds the index to the named column, not a default field" do
     other = "test_articles_#{SecureRandom.hex(4)}"
     conn.create_collection(other)
