@@ -8,13 +8,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pre-`1.0` alpha line: APIs may change between alpha releases without
 deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
-## [Unreleased]
+## [0.1.0.alpha.18] — 2026-12-08
+
+Tracks NodeDB upstream 0.7.0-dev at `0a23cba1a`. Requires NodeDB
+upstream `main` at `0a23cba1a` or newer, `nodedb-ruby >= 0.1.0.alpha.12`
+and `activerecord >= 8.0, < 8.2.a`. On older builds, prepared statements
+return stale or missing columns, with no error.
+
+### Changed
+
+- Prepared statements are now on by default over pgwire. NodeDB
+  `0a23cba1a` returns every schemaless field from `SELECT *` and
+  `RETURNING *`. It also refreshes a prepared statement's columns after
+  DDL on any connection. `prepared_statements: false` in the database
+  config turns them off. Native connections keep the simple protocol.
+  (#243)
+- `docs/KNOWN_ISSUES.md` drops the entries NodeDB `0a23cba1a` fixes.
+  `update_all` and `delete_all` work on a relation with `order`, `limit`
+  or `offset`. `RETURNING *` with binds works on a schemaless collection.
+  `joins(...).update_all` still raises. Use
+  `where(id: relation.select(:id)).update_all(...)` instead. (#243)
+
+### Removed
+
+- The hook that cleared a connection's prepared statements after DDL.
+  NodeDB now refreshes them itself, including after DDL from another
+  connection. (#243)
 
 ### Fixed
 
 - `advisory_lock_exists?` and `release_advisory_lock` no longer raise
   before the first lock creates `ar_advisory_locks`. They return
-  `false` and `true`.
+  `false` and `true`. (#244)
 
 ## [0.1.0.alpha.17] — 2026-12-08
 
