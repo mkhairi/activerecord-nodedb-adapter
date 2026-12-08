@@ -46,3 +46,9 @@ DELETE FROM kv_sessions WHERE key = 'sess_abc'
 
 `ttl:` is in seconds and must be positive. A `kv_set` without `ttl:`
 clears an existing TTL.
+
+`kv_set` writes one key per statement, so each key keeps its own TTL.
+Keep that shape in raw SQL. On upstream `0a23cba1a`, a multi-row
+`INSERT` or `UPSERT` gives every row one TTL. NodeDB uses the last
+non-NULL `ttl` in the statement. A row with a longer or NULL `ttl`
+expires early. A row with a shorter `ttl` outlives it.

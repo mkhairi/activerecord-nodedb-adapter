@@ -18,6 +18,27 @@ class Article < ApplicationRecord
 end
 ```
 
+Create the vector index before inserting rows. On upstream `0a23cba1a`,
+two NodeDB gaps hit a schemaless collection. Stored rows stay intact.
+
+- **No index:** `search_vector` returns `[]` and raises no error.
+- **Index created after the rows:** search leaves out the rows stored
+  before the index. A row comes back after an `UPDATE` rewrites it. All
+  rows come back after a NodeDB restart. Both recoveries were checked in
+  psql only.
+
+For a collection that already holds rows, restart NodeDB after the
+`create_vector_index` migration. Before the restart, run
+`UNDROP COLLECTION` or `DROP COLLECTION ... PURGE` on every soft-dropped
+`document_strict` collection. A soft-dropped `document_strict`
+collection with rows written in a transaction blocks NodeDB startup
+([#222](https://github.com/mkhairi/activerecord-nodedb-adapter/issues/222)).
+
+A `document_strict` collection with a declared `VECTOR(n)` column
+returns its rows in both cases. That was checked in psql with
+`ORDER BY vector_distance(...)`, not through `search_vector`.
+See [Known issues](KNOWN_ISSUES.md).
+
 ## Nearest-neighbour search
 
 ```ruby
