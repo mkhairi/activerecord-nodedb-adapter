@@ -51,3 +51,17 @@ SEARCH articles USING VECTOR(embedding, ARRAY[0.1, 0.2, ...], 5) WHERE published
 |--------|--------|---------|
 | `metric` | `:cosine`, `:dot`, `:euclidean` | `:cosine` |
 | `dim` | integer | required |
+
+On upstream `0a23cba1a`, NodeDB accepts the `metric`, but search ignores
+it. `search_vector` ranks by squared L2 for every metric, and
+`distance` is the squared L2 distance.
+
+- **Unit-length vectors:** store unit-length embeddings and query with a
+  unit-length vector. The order then matches cosine. Half the `distance`
+  is the cosine distance.
+- **Cosine distance:** for other vectors, query
+  `ORDER BY vector_cosine_distance(embedding, ARRAY[...]) LIMIT k`
+  through `select_all`. Whether that path uses the HNSW index is
+  unconfirmed.
+
+See [Known issues](KNOWN_ISSUES.md).

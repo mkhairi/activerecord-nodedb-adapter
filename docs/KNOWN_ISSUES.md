@@ -12,6 +12,7 @@ keep the record).
 Last retested: **2026-12-08** (nodedb 0.7.0-dev). The
 `joins(...).update_all` entry was retested against upstream `main` at
 `0a23cba1a`, where BUG-078 and BUG-087 to BUG-089 are fixed and pruned.
+The vector `metric` entry was found on `0a23cba1a`.
 The KV `create!` entry was retested against `c8d9071f0`, the other
 entries against `fb077ae98`. Everything tracked before `fb077ae98` is fixed and
 pruned except the entries below.
@@ -75,3 +76,11 @@ You write idiomatic AR; the adapter swallows the workaround:
   `UPDATE ... FROM` source. Scope the update through a subquery instead:
   `where(id: relation.select(:id)).update_all(...)`. `joins(...).delete_all`
   works.
+- **A vector index `metric` has no effect on search** —
+  `search_vector` emits `SEARCH ... USING VECTOR`, which ranks by squared
+  L2 for every metric. `distance` is the squared L2 distance, so
+  `metric: :cosine` and `:dot` give the same results as `:euclidean`.
+  With unit-length embeddings the order matches cosine. For cosine order
+  on other vectors, query
+  `ORDER BY vector_cosine_distance(embedding, ARRAY[...]) LIMIT k`
+  through `select_all`.
