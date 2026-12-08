@@ -139,6 +139,16 @@ RSpec.describe "with_advisory_lock block API", :integration do
     expect(conn.with_advisory_lock!(name) { 42 }).to eq(42)
   end
 
+  # The lock collection is created on the first acquire. A fresh database
+  # has none, so a check or a release must not query it.
+  it "checks and releases before the lock collection exists, without creating it" do
+    conn.execute("DROP COLLECTION #{coll} PURGE") if conn.collections.include?(coll)
+
+    expect(conn.advisory_lock_exists?(name)).to be(false)
+    expect(conn.release_advisory_lock(rand(1_000_000..9_999_999))).to be(true)
+    expect(conn.collections).not_to include(coll)
+  end
+
   it "advisory_lock_exists? reflects the row without acquiring" do
     expect(conn.advisory_lock_exists?(name)).to be(false)
     conn.with_advisory_lock(name) do

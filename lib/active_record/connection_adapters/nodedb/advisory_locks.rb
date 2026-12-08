@@ -105,6 +105,8 @@ module ActiveRecord
         end
 
         def advisory_lock_exists?(name)
+          return false unless collections.include?(ADVISORY_LOCKS_COLLECTION)
+
           !advisory_lock_row(advisory_lock_key(name)).nil?
         end
 
@@ -132,6 +134,10 @@ module ActiveRecord
         end
 
         def release_advisory_key(key)
+          # No collection means no lock was ever taken. Release stays
+          # idempotent, as on a second release.
+          return true unless collections.include?(ADVISORY_LOCKS_COLLECTION)
+
           row = advisory_lock_row(key)
           return false if row && row["owner"] != advisory_lock_owner
 

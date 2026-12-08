@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pre-`1.0` alpha line: APIs may change between alpha releases without
 deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
+## [Unreleased]
+
+### Fixed
+
+- `advisory_lock_exists?` and `release_advisory_lock` no longer raise
+  before the first lock creates `ar_advisory_locks`. They return
+  `false` and `true`.
+
 ## [0.1.0.alpha.17] — 2026-12-08
 
 Tracks NodeDB upstream 0.7.0-dev at `c8d9071f0`. Requires NodeDB
