@@ -54,12 +54,12 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter do
 
     after { conn.drop_collection(name, if_exists: true) }
 
-    it "are off by default" do
-      expect(conn.prepared_statements).to be(false)
+    it "are on by default over pgwire" do
+      expect(conn.prepared_statements).to be(true)
     end
 
-    # Over the extended protocol, NodeDB returns only the declared columns
-    # of a schemaless collection from SELECT *.
+    # Over the extended protocol, SELECT * on a schemaless collection
+    # returns the undeclared fields too.
     it "leave undeclared schemaless fields readable by default" do
       loose = "#{name}_s"
       conn.create_collection(loose)
@@ -95,8 +95,8 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter do
         expect(conn.prepared_statements).to be(true)
       end
 
-      # NodeDB keeps a prepared statement's old column set after DDL and
-      # raises no cached-plan error, so the adapter must drop its cache.
+      # NodeDB refreshes a prepared statement's columns after DDL, so the
+      # adapter keeps its statement pool across schema changes.
       {execute: :execute, exec_query: :exec_query}.each do |label, entry|
         it "see a column added through #{label} after the statement was prepared" do
           sql = %(SELECT * FROM "#{name}" WHERE "id" = $1)
@@ -122,14 +122,21 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter do
         expect(conn.select_all(sql, "SQL", [bind], preparable: true).columns).to include("extra")
       end
 
-      it "keep their statements when a text value has a line that starts with a DDL verb" do
+      # A migration runs on another connection or process. The adapter keeps
+      # no hook for that, so the server's own refresh carries it.
+      it "see a column another connection adds after the statement was prepared" do
+        sql = %(SELECT * FROM "#{name}" WHERE "id" = $1)
         PreparedWidget.create!(id: "a", n: 1)
-        conn.select_all(%(SELECT * FROM "#{name}" WHERE "id" = $1), "SQL", [bind], preparable: true)
-        statements = conn.instance_variable_get(:@statements)
+        conn.select_all(sql, "SQL", [bind], preparable: true)
 
-        expect {
-          conn.execute(%(INSERT INTO "#{name}" (id, n, body) VALUES ('b', 2, 'Notes:\nDrop the old index')))
-        }.not_to change(statements, :length)
+        uri = URI.parse(NodedbHelper::NODEDB_URL)
+        other = PG.connect(host: uri.host, port: uri.port || 6432, dbname: NodedbHelper::NODEDB_DATABASE,
+          user: uri.user, password: uri.password)
+        other.exec(%(ALTER TABLE "#{name}" ADD COLUMN extra TEXT))
+
+        expect(conn.select_all(sql, "SQL", [bind], preparable: true).columns).to include("extra")
+      ensure
+        other&.close
       end
 
       it "see the columns CONVERT COLLECTION declares" do

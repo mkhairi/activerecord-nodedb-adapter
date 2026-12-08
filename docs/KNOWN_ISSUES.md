@@ -9,9 +9,11 @@ comments). This list tracks the **latest upstream
 only** — resolved issues are pruned (git history and the CHANGELOG
 keep the record).
 
-Last retested: **2026-12-07** (nodedb 0.7.0-dev). BUG-078,
-BUG-087 to BUG-089 and the KV `create!` entry were retested against
-upstream `main` at `c8d9071f0`, the other entries against `fb077ae98`. Everything tracked before `fb077ae98` is fixed and
+Last retested: **2026-12-08** (nodedb 0.7.0-dev). The
+`joins(...).update_all` entry was retested against upstream `main` at
+`0a23cba1a`, where BUG-078 and BUG-087 to BUG-089 are fixed and pruned.
+The KV `create!` entry was retested against `c8d9071f0`, the other
+entries against `fb077ae98`. Everything tracked before `fb077ae98` is fixed and
 pruned except the entries below.
 
 One user-visible note: over **HTTP**, a projection whose output columns
@@ -68,37 +70,8 @@ You write idiomatic AR; the adapter swallows the workaround:
   coordinates. pgwire returns a `Time` and GeoJSON. Native connections
   also run without prepared statements, because the shim has no
   `prepare`. Native decoding is on hold until an official client ships.
-- **Prepared statements are off by default** — `prepared_statements: true`
-  in the database config turns them on over pgwire. Two NodeDB gaps then
-  apply. An explicit `exec_query(..., prepare: true)` prepares a statement
-  even when they are off, so the gaps apply to it too.
-  - **BUG-089 — `SELECT *` drops undeclared schemaless fields** — over the
-    extended protocol, NodeDB returns only the declared columns of a
-    schemaless collection. `find` and `where` lose the other fields, with
-    no error.
-  - **BUG-088 — prepared statements keep their old columns after DDL** —
-    NodeDB raises no "cached plan" error, so AR never re-prepares a
-    statement after a schema change. The adapter clears the prepared
-    statements of the connection that runs the DDL. Other pooled
-    connections and other processes keep the old columns until they
-    reconnect. After a drop and recreate they return removed columns as
-    NULL and hide the new ones. Restart app processes after a migration,
-    or run `ActiveRecord::Base.connection_pool.connections.each(&:clear_cache!)`
-    to clear one process's pool.
-- **BUG-087 — extended-protocol `RETURNING *` on a schemaless collection
-  fails** — an `INSERT`, `UPDATE` or `DELETE ... RETURNING *` raises when
-  the returned row holds an undeclared field, and the write is not
-  applied. AR sends raw SQL with binds over the extended protocol whatever
-  `prepared_statements` says, so `exec_query` with binds hits it. List
-  the columns in `RETURNING`. AR's own writes are unaffected.
-
-## Open, no workaround
-
-- **BUG-078 — AR bulk writes on ordered, limited, offset or joined
-  relations raise** — `update_all` and `delete_all` on a relation with
-  `order`, `limit`, `offset` or `joins` emit `("t"."id") IN (SELECT ...)`,
-  and NodeDB rejects a parenthesized column before `IN (SELECT ...)`. On
-  AR 8.1, `joins(...).update_all` emits `UPDATE ... FROM ... JOIN`
-  instead, which NodeDB also rejects. Load the ids first:
-  `where(id: relation.ids).delete_all`. `where(id: other_relation)`
-  with `update_all` or `delete_all` works.
+- **`joins(...).update_all` raises** — on AR 8.1 it emits
+  `UPDATE ... FROM ... JOIN`, and NodeDB rejects a `JOIN` in an
+  `UPDATE ... FROM` source. Scope the update through a subquery instead:
+  `where(id: relation.select(:id)).update_all(...)`. `joins(...).delete_all`
+  works.
