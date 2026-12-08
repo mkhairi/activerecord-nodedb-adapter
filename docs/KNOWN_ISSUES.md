@@ -12,7 +12,8 @@ keep the record).
 Last retested: **2026-12-08** (nodedb 0.7.0-dev). The
 `joins(...).update_all` entry was retested against upstream `main` at
 `0a23cba1a`, where BUG-078 and BUG-087 to BUG-089 are fixed and pruned.
-The vector `metric` entry was found on `0a23cba1a`.
+The vector `metric` entry was found on `0a23cba1a`. The vector index
+entry was found there on 2026-12-09.
 The KV `create!` entry was retested against `c8d9071f0`, the other
 entries against `fb077ae98`. Everything tracked before `fb077ae98` is fixed and
 pruned except the entries below.
@@ -84,3 +85,13 @@ You write idiomatic AR; the adapter swallows the workaround:
   on other vectors, query
   `ORDER BY vector_cosine_distance(embedding, ARRAY[...]) LIMIT k`
   through `select_all`.
+- **Vector search on a schemaless collection needs its index first** —
+  with no vector index, `search_vector` returns `[]` and raises no error.
+  An index created after rows exist leaves those rows out of search
+  until NodeDB restarts or an `UPDATE` rewrites them. Stored rows stay
+  intact. Create the index before inserting rows. On a populated
+  collection, restart NodeDB after `create_vector_index`. Before the
+  restart, purge or undrop every soft-dropped `document_strict`
+  collection. A soft-dropped one with rows written in a transaction
+  blocks startup (BUG-086). A `document_strict` collection with a
+  declared `VECTOR(n)` column returns its rows in both cases (psql only).
