@@ -49,4 +49,87 @@ RSpec.describe "insert_all / upsert_all", :integration do
     result = model.insert_all!([{id: "a", label: "x"}])
     expect(result.rows).to eq([["a"]])
   end
+
+  # A KV collection has no `id`. Its key column carries DESCRIBE's
+  # primary_key flag, which Rails needs as the ON CONFLICT target.
+  context "on a KV collection" do
+    let(:kv_name) { "test_ia_kv_#{SecureRandom.hex(4)}" }
+    let(:kv_model) do
+      tname = kv_name
+      Class.new(ActiveRecord::Base) do
+        self.table_name = tname
+        self.primary_key = :key
+        def self.name = "TestInsertAllKV"
+      end
+    end
+
+    before { conn.create_collection(kv_name, engine: :kv) }
+    after { conn.drop_collection(kv_name, if_exists: true) }
+
+    it "reports the key column as the primary key" do
+      expect(conn.primary_keys(kv_name)).to eq(["key"])
+    end
+
+    it "insert_all skips conflicting keys and keeps the rest" do
+      kv_model.insert_all!([{key: "a", value: "x"}, {key: "b", value: "y"}])
+      kv_model.insert_all([{key: "a", value: "dup"}, {key: "c", value: "z"}])
+
+      expect(kv_model.order(:key).pluck(:key, :value)).to eq([%w[a x], %w[b y], %w[c z]])
+    end
+
+    it "upsert_all updates the conflicting key and inserts the new one" do
+      kv_model.insert_all!([{key: "a", value: "x"}])
+      kv_model.upsert_all([{key: "a", value: "x2"}, {key: "b", value: "y"}])
+
+      expect(kv_model.order(:key).pluck(:key, :value)).to eq([%w[a x2], %w[b y]])
+    end
+
+    it "insert_all with returning: false works inside a transaction" do
+      kv_model.transaction do
+        kv_model.insert_all([{key: "a", value: "x"}, {key: "b", value: "y"}], returning: false)
+      end
+
+      expect(kv_model.order(:key).pluck(:key)).to eq(%w[a b])
+    end
+
+    it "connection.insert with raw SQL works inside a transaction" do
+      conn.transaction { conn.insert("INSERT INTO #{kv_name} (key, value) VALUES ('a', 'x')") }
+
+      expect(kv_model.pluck(:key)).to eq(["a"])
+    end
+
+    # NodeDB gives every row of a multi-row KV write the last non-NULL ttl
+    # in the statement. A row can expire early. The adapter refuses a
+    # batch whose rows carry different ttl values.
+    context "with a declared ttl column" do
+      let(:ttl_name) { "test_ia_kvttl_#{SecureRandom.hex(4)}" }
+      let(:ttl_model) do
+        tname = ttl_name
+        Class.new(ActiveRecord::Base) do
+          self.table_name = tname
+          def self.name = "TestInsertAllKvTtl"
+        end
+      end
+
+      before { conn.execute("CREATE COLLECTION #{ttl_name} (key TEXT PRIMARY KEY, value TEXT, ttl INT) WITH (engine='kv')") }
+      after { conn.drop_collection(ttl_name, if_exists: true) }
+
+      it "refuses rows with different ttl values and writes nothing" do
+        expect {
+          ttl_model.insert_all([{key: "a", value: "x", ttl: 3600}, {key: "b", value: "y", ttl: nil}])
+        }.to raise_error(ArgumentError, /different ttl values/)
+        expect {
+          ttl_model.upsert_all([{key: "a", value: "x", ttl: 3600}, {key: "b", value: "y", ttl: 3}])
+        }.to raise_error(ArgumentError, /different ttl values/)
+
+        expect(ttl_model.count).to eq(0)
+      end
+
+      it "writes a batch whose rows share one ttl" do
+        ttl_model.insert_all!([{key: "a", value: "x", ttl: 3600}, {key: "b", value: "y", ttl: 3600}])
+
+        expect(ttl_model.order(:key).pluck(:key)).to eq(%w[a b])
+      end
+    end
+  end
 end

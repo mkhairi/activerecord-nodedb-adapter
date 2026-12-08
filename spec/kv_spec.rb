@@ -45,4 +45,36 @@ RSpec.describe NodeDB::KV, :integration do
 
     expect(model.kv_get("k1")).to be_nil
   end
+
+  # AR wraps create! in a transaction, and NodeDB rejects RETURNING on a KV
+  # write inside one. The key is caller-supplied, so the adapter drops the
+  # RETURNING clause there.
+  it "create! writes a row on a model that declares its key" do
+    model.create!(key: "k1", value: "v1")
+
+    expect(model.kv_get("k1")).to eq("v1")
+  end
+
+  context "on a model that does not declare its key" do
+    let(:plain_model) do
+      tname = name
+      Class.new(ActiveRecord::Base) do
+        self.table_name = tname
+        def self.name = "TestKvPlain"
+      end
+    end
+
+    it "takes the key column as its primary key" do
+      expect(plain_model.primary_key).to eq("key")
+    end
+
+    it "creates, finds, updates and destroys by key" do
+      plain_model.create!(key: "k1", value: "v1")
+      plain_model.find("k1").update!(value: "v2")
+      expect(plain_model.find("k1").value).to eq("v2")
+
+      plain_model.find("k1").destroy
+      expect(plain_model.find_by(key: "k1")).to be_nil
+    end
+  end
 end

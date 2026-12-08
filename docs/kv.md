@@ -51,4 +51,7 @@ clears an existing TTL.
 Keep that shape in raw SQL. On upstream `0a23cba1a`, a multi-row
 `INSERT` or `UPSERT` gives every row one TTL. NodeDB uses the last
 non-NULL `ttl` in the statement. A row with a longer or NULL `ttl`
-expires early. A row with a shorter `ttl` outlives it.
+expires early. A row with a shorter `ttl` outlives it. `insert_all` and
+`upsert_all` raise `ArgumentError` when the rows carry different `ttl`
+values. A batch that shares one `ttl` works. Inside a transaction, pass
+`returning: false`. NodeDB rejects `RETURNING` on a KV write there.

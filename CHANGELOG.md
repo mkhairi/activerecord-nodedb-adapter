@@ -10,8 +10,21 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Fixed
+
+- `insert_all` and `upsert_all` work on a KV collection. `primary_keys`
+  reports the column DESCRIBE flags as the key when a collection has no
+  `id`. Rails finds its `ON CONFLICT` target there. A KV model no longer
+  needs `self.primary_key = :key` for `find`, `update!` or `destroy`.
+- `create!` works on KV and columnar collections whose key is not `id`.
+  NodeDB rejects `RETURNING` on those engines inside a transaction. The
+  adapter leaves `RETURNING` off when the `INSERT` already sets the key.
+
 ### Changed
 
+- `insert_all` and `upsert_all` on a KV collection raise `ArgumentError`
+  when the rows carry different `ttl` values. NodeDB applies one `ttl` to
+  every row of a multi-row write, so a row can expire early.
 - Requires `nodedb-ruby >= 0.1.0.alpha.13`. On alpha.12,
   `search_vector` with `filter:` fails with a parse error. alpha.13 emits
   `SELECT * ... WHERE (<filter>) ORDER BY vector_distance(...) LIMIT k`.
