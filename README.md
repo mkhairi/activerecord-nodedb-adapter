@@ -4,7 +4,7 @@
 >
 > Version: **`0.1.0.alpha.18`**. Requires NodeDB **0.7.0-dev**, upstream
 > `main` at `0a23cba1a` or newer, and
-> `nodedb-ruby >= 0.1.0.alpha.12`.
+> `nodedb-ruby >= 0.1.0.alpha.13`.
 >
 > This adapter is **experimental and unaudited**. It has **never been used or
 > tested in any production environment**. The migration DSL, model concerns,

@@ -42,8 +42,11 @@ table/column names.
 
 ```sql
 SEARCH articles USING VECTOR(embedding, ARRAY[0.1, 0.2, ...], 10)
-SEARCH articles USING VECTOR(embedding, ARRAY[0.1, 0.2, ...], 5) WHERE published = true
+SELECT * FROM articles WHERE (published = true) ORDER BY vector_distance(embedding, ARRAY[0.1, 0.2, ...]) LIMIT 5
 ```
+
+NodeDB rejects a `SEARCH` statement with a trailing `WHERE`, so a
+filtered search emits the `SELECT` that `SEARCH` rewrites into.
 
 ## Index options
 

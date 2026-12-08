@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Pre-`1.0` alpha line: APIs may change between alpha releases without
 deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
+## [Unreleased]
+
+### Changed
+
+- Requires `nodedb-ruby >= 0.1.0.alpha.13`. On alpha.12,
+  `search_vector` with `filter:` fails with a parse error. alpha.13 emits
+  `SELECT * ... WHERE (<filter>) ORDER BY vector_distance(...) LIMIT k`.
+
 ## [0.1.0.alpha.18] — 2026-12-08
 
 Tracks NodeDB upstream 0.7.0-dev at `0a23cba1a`. Requires NodeDB
