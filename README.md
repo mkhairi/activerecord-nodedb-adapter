@@ -129,7 +129,9 @@ Article.search_vector(:embedding, query_embedding, limit: 10)
 # => [{ "surrogate" => 12, "distance" => 0.043 }, ...]
 ```
 
-The result rows expose NodeDB's internal surrogate IDs and cosine distance.
+The result rows expose NodeDB's internal surrogate IDs and the squared L2
+distance. On upstream `0a23cba1a`, the index `metric` has no effect on
+search. See [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md).
 The `SEARCH ... USING VECTOR()` operator does not project document fields,
 so look up content with a follow-up `find` if needed.
 
