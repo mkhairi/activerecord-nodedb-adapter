@@ -28,6 +28,7 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ### Changed
 
+- Requires Ruby 4.0 or later. Breaking: Bundler refuses the gem on Ruby 3.x.
 - `insert_all` and `upsert_all` on a KV collection raise `ArgumentError`
   when the rows carry different `ttl` values. NodeDB applies one `ttl` to
   every row of a multi-row write, so a row can expire early. A `where`

@@ -104,7 +104,7 @@ PostgreSQL-compatible DDL.
 
 ## Requirements
 
-- Ruby 3.2+
+- Ruby 4.0+
 - Rails 7.1+
 - NodeDB running with pgwire enabled (port 6432) — **latest upstream
   `main` recommended**; post-June builds changed the on-disk format, so
