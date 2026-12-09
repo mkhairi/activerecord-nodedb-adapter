@@ -19,6 +19,9 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 - `create!` works on KV, columnar and spatial collections, keyed `id` or
   not. NodeDB rejects `RETURNING` on those engines inside a transaction.
   The adapter leaves `RETURNING` off when the `INSERT` already sets the key.
+- AR writes a `VECTOR(n)` column on a vector-engine collection. The
+  engine rejects a string. The adapter now writes the vector as an
+  `ARRAY[...]` literal, or binds it as a `float8[]` parameter.
 - `insert_all` and `upsert_all` work inside a transaction on KV, columnar
   and spatial collections. The adapter leaves off a `RETURNING` of the
   primary key there, so the call returns no rows.
