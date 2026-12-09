@@ -1,5 +1,3 @@
-require "ostruct"
-
 module ActiveRecord
   module ConnectionAdapters
     module Nodedb
