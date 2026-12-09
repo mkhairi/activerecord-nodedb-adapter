@@ -253,6 +253,27 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter do
       expect(conn.primary_keys(name)).to eq(["id"])
     end
 
+    # A collection with no `id` reports the column DESCRIBE flags as its
+    # key. NodeDB rejects RETURNING on a columnar write inside a
+    # transaction, so create! must still work once that key is known.
+    it "primary_keys and create! use a columnar collection's non-id key" do
+      cname = "#{name}_col"
+      conn.create_collection(cname, engine: :columnar) do |t|
+        t.column :sku, "TEXT PRIMARY KEY"
+        t.integer :qty
+      end
+      model = Class.new(ActiveRecord::Base) do
+        self.table_name = cname
+        def self.name = "TestColumnarSku"
+      end
+
+      expect(conn.primary_keys(cname)).to eq(["sku"])
+      model.create!(sku: "s1", qty: 3)
+      expect(model.find("s1").qty).to eq(3)
+    ensure
+      conn.drop_collection(cname, if_exists: true)
+    end
+
     it "indexes / foreign_keys / check_constraints return empty arrays" do
       expect(conn.indexes(name)).to eq([])
       expect(conn.foreign_keys(name)).to eq([])

@@ -107,6 +107,31 @@ module ActiveRecord
         end
       end
 
+      # True when DESCRIBE reports KV storage.
+      def kv_collection?(table_name)
+        query(NodeDB::SQL::Collection.describe(table_name), "SCHEMA").any? do |row|
+          row[0].to_s == "__storage" && row[1].to_s == "kv"
+        end
+      end
+
+      # NodeDB gives every row of a multi-row KV write one ttl: the last
+      # non-NULL ttl in the statement. A row can expire early (#252). Refuse
+      # an insert_all / upsert_all whose rows carry different ttl values.
+      def build_insert_sql(insert)
+        rows = insert.send(:insert_all).inserts
+        if rows.size > 1 && rows.first.key?("ttl")
+          type = insert.model.type_for_attribute("ttl")
+          ttls = rows.map { |row| type.cast(row["ttl"]) }.uniq
+          if ttls.size > 1 && kv_collection?(insert.model.table_name)
+            raise ArgumentError, "#{insert.model.table_name}: rows carry different ttl values " \
+              "#{ttls.inspect}. NodeDB applies one ttl to every row of a multi-row KV write. " \
+              "Split the call so each batch shares one ttl."
+          end
+        end
+
+        super
+      end
+
       # pgwire runs prepared statements. The native shim has no `prepare`,
       # so native connections default to the simple protocol. An explicit
       # `prepared_statements:` in the database config still wins.
@@ -317,9 +342,9 @@ module ActiveRecord
       # protocol exposes no pg_* catalogs at all. On every transport,
       # provide NodeDB-native equivalents (DESCRIBE / SHOW COLLECTIONS)
       # or safe empties. Model attribute casting still works via the
-      # overridden column_definitions; primary key comes from the column
-      # list (NodeDB collections are id-keyed) or the model's explicit
-      # self.primary_key.
+      # overridden column_definitions. The primary key is `id` when the
+      # collection has one. Otherwise it is the column DESCRIBE flags as
+      # primary_key, or the model's explicit self.primary_key.
       def tables
         collections
       end
@@ -327,7 +352,14 @@ module ActiveRecord
 
       def primary_keys(table_name)
         names = columns(table_name.to_s).map(&:name)
-        names.include?("id") ? ["id"] : []
+        return ["id"] if names.include?("id")
+
+        # A KV collection has no `id`. DESCRIBE flags its key column in the
+        # fourth field, and insert_all / upsert_all need it as the conflict
+        # target.
+        query(NodeDB::SQL::Collection.describe(table_name.to_s), "SCHEMA")
+          .select { |row| %w[t true].include?(row[3].to_s) }
+          .map { |row| row[0].to_s }
       end
 
       def pk_and_sequence_for(_table)
@@ -448,6 +480,26 @@ module ActiveRecord
         when /\AGEOMETRY\b/i then [col.type, GEOMETRY_OID]
         else [col.pg_type, col.oid]
         end
+      end
+
+      # NodeDB rejects RETURNING inside an explicit transaction on KV, columnar,
+      # spatial and timeseries collections. AR wraps create! in one. Document
+      # collections accept RETURNING there. AR copies a RETURNING value only
+      # into an attribute that is still nil. An INSERT that sets every wanted
+      # column reads nothing back, so leave the clause off. A lone `id` keeps
+      # RETURNING, so create! on a columnar or spatial collection keyed `id`
+      # still raises.
+      def sql_for_insert(sql, pk, binds, returning)
+        return super unless transaction_open?
+
+        if pk.nil? && (table_ref = extract_table_ref_from_insert_sql(sql))
+          pk = primary_key(table_ref) || false
+        end
+        wanted = Array(returning || pk || nil).map(&:to_s)
+        supplied = sql[/\AINSERT INTO\s+\S+\s*\(([^)]*)\)/i, 1].to_s.split(",").map { |c| c.strip.delete('"') }
+        return [sql, binds] if wanted.any? && wanted != ["id"] && (wanted - supplied).empty?
+
+        super
       end
 
       # NodeDB has no function defaults; skip the Regexp#match? that would fail

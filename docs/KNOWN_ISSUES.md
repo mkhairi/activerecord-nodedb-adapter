@@ -12,11 +12,11 @@ keep the record).
 Last retested: **2026-12-08** (nodedb 0.7.0-dev). The
 `joins(...).update_all` entry was retested against upstream `main` at
 `0a23cba1a`, where BUG-078 and BUG-087 to BUG-089 are fixed and pruned.
-The vector `metric` entry was found on `0a23cba1a`. The vector index
-entry was found there on 2026-12-09.
-The KV `create!` entry was retested against `c8d9071f0`, the other
-entries against `fb077ae98`. Everything tracked before `fb077ae98` is fixed and
-pruned except the entries below.
+The vector `metric` entry was found on `0a23cba1a`. The vector index,
+KV `ttl` and `RETURNING` transaction entries were found there on
+2026-12-09. The other entries were retested against `fb077ae98`.
+Everything tracked before `fb077ae98` is fixed and pruned except the
+entries below.
 
 One user-visible note: over **HTTP**, a projection whose output columns
 share a name emits `{"id": …, "id_1": …}`, because a JSON object cannot
@@ -63,10 +63,16 @@ You write idiomatic AR; the adapter swallows the workaround:
   helpers assume the `TIME_KEY` column is named `timestamp`.
 - **`DELETE` on a timeseries collection raises an error** — expire rows with
   `CREATE RETENTION POLICY`, or clear them with `TRUNCATE`.
-- **AR `create!` fails on a KV model that declares its key** — with
-  `self.primary_key = :key`, AR adds `RETURNING "key"` to the `INSERT`
-  and runs it in a transaction. NodeDB rejects `RETURNING` on a KV
-  collection inside an explicit transaction. Write KV rows with `kv_set`.
+- **A multi-row KV write gives every row one `ttl`** — NodeDB applies
+  the last non-NULL `ttl` in the statement to every row, so a row can
+  expire early (BUG-093). `insert_all` and `upsert_all` raise
+  `ArgumentError` when the rows carry different `ttl` values. Split the
+  call so each batch shares one `ttl`, or write each key with `kv_set`.
+- **`RETURNING` inside a transaction raises on KV, columnar, spatial and
+  timeseries** — NodeDB rejects it there. `insert_all` returns the key
+  through `RETURNING`. Pass `returning: false` inside a transaction.
+  `create!` works when the key is not `id` and the `INSERT` sets it.
+  `create!` on a columnar or spatial collection keyed `id` still raises.
 - **Native transport decode gaps** — a timestamp arrives as
   `[<microseconds>]` and a geometry as its SRID (`4326`), with no
   coordinates. pgwire returns a `Time` and GeoJSON. Native connections
