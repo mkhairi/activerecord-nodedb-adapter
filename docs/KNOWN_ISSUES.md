@@ -68,11 +68,14 @@ You write idiomatic AR; the adapter swallows the workaround:
   expire early (BUG-093). `insert_all` and `upsert_all` raise
   `ArgumentError` when the rows carry different `ttl` values. Split the
   call so each batch shares one `ttl`, or write each key with `kv_set`.
-- **`RETURNING` inside a transaction raises on KV, columnar, spatial and
-  timeseries** — NodeDB rejects it there. `insert_all` returns the key
-  through `RETURNING`. Pass `returning: false` inside a transaction.
-  `create!` works when the key is not `id` and the `INSERT` sets it.
-  `create!` on a columnar or spatial collection keyed `id` still raises.
+- **NodeDB rejects `RETURNING` inside a transaction on KV, columnar,
+  spatial, timeseries and vector** — Rails transactional tests run each
+  example in one. The adapter leaves `RETURNING` off when the `INSERT`
+  sets the key, so `create!` works. Inside a transaction on these engines:
+  - `insert_all` and `upsert_all` return no rows. A caller cannot see
+    which rows `insert_all` skipped.
+  - A raw `connection.insert` that sets the key returns `nil`.
+  - A `returning:` list other than the primary key raises.
 - **Native transport decode gaps** — a timestamp arrives as
   `[<microseconds>]` and a geometry as its SRID (`4326`), with no
   coordinates. pgwire returns a `Time` and GeoJSON. Native connections

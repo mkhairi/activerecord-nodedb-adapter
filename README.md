@@ -511,8 +511,9 @@ end
       blocks (previously required `t.column :embedding, "VECTOR(384)"`)
 - [x] `insert_all` / `insert_all!` / `upsert_all` — inherited PG batch
       paths verified on live NodeDB (single multi-row VALUES statement;
-      conflict skip + upsert update honoured). Caveat: `returning:` data
-      is always empty (NodeDB sends no RETURNING payload)
+      conflict skip + upsert update honoured). Caveat: inside a transaction
+      on KV, columnar, spatial, timeseries and vector collections, the
+      result has no rows (NodeDB rejects RETURNING there)
 
 ### Pending
 - [ ] Auto-unwrap of schemaless `SELECT *` rows (currently returns

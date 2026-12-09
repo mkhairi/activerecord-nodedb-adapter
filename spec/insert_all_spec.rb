@@ -50,6 +50,22 @@ RSpec.describe "insert_all / upsert_all", :integration do
     expect(result.rows).to eq([["a"]])
   end
 
+  # Document collections accept RETURNING inside a transaction. The adapter
+  # leaves it on there.
+  it "returns the primary key through RETURNING inside a transaction" do
+    result = model.transaction { model.insert_all!([{id: "a", label: "x"}]) }
+    expect(result.rows).to eq([["a"]])
+  end
+
+  it "connection.insert with raw SQL inside a transaction returns the id it wrote" do
+    id = conn.transaction { conn.insert(%(INSERT INTO "#{collection_name}" (id, label) VALUES ('a', 'x'))) }
+    values = conn.transaction do
+      conn.insert(%(INSERT INTO "#{collection_name}" (id, label) VALUES ('b', 'y')), nil, nil, nil, nil, [], returning: ["id"])
+    end
+
+    expect([id, values]).to eq(["a", ["b"]])
+  end
+
   # A KV collection has no `id`. Its key column carries DESCRIBE's
   # primary_key flag, which Rails needs as the ON CONFLICT target.
   context "on a KV collection" do
@@ -66,8 +82,40 @@ RSpec.describe "insert_all / upsert_all", :integration do
     before { conn.create_collection(kv_name, engine: :kv) }
     after { conn.drop_collection(kv_name, if_exists: true) }
 
-    it "reports the key column as the primary key" do
-      expect(conn.primary_keys(kv_name)).to eq(["key"])
+    it "reports the key column as the primary key from one DESCRIBE" do
+      describes = 0
+      count = ->(*, payload) { describes += 1 if payload[:sql].start_with?("DESCRIBE") }
+      keys = ActiveSupport::Notifications.subscribed(count, "sql.active_record") { conn.primary_keys(kv_name) }
+
+      expect(keys).to eq(["key"])
+      expect(describes).to eq(1)
+    end
+
+    it "insert_all outside a transaction returns the keys" do
+      result = kv_model.insert_all([{key: "a", value: "x"}, {key: "b", value: "y"}])
+      expect(result.rows.sort).to eq([["a"], ["b"]])
+    end
+
+    # NodeDB rejects RETURNING on a KV write inside a transaction. There the
+    # adapter leaves off a RETURNING of the key, so the result has no rows.
+    it "insert_all and upsert_all work inside a transaction and return no rows" do
+      results = kv_model.transaction do
+        [
+          kv_model.insert_all([{key: "a", value: "x"}, {key: "b", value: "y"}]),
+          kv_model.upsert_all([{key: "a", value: "x2"}]),
+          kv_model.insert_all([{key: "c", value: "z"}], returning: :key)
+        ]
+      end
+
+      expect(results.map(&:rows)).to eq([[], [], []])
+      expect(kv_model.order(:key).pluck(:key, :value)).to eq([%w[a x2], %w[b y], %w[c z]])
+    end
+
+    it "insert_all with another returning list inside a transaction raises" do
+      expect {
+        kv_model.transaction { kv_model.insert_all([{key: "a", value: "x"}], returning: %w[key value]) }
+      }.to raise_error(ActiveRecord::StatementInvalid, /RETURNING is not supported inside an explicit transaction/)
+      expect(kv_model.count).to eq(0)
     end
 
     it "insert_all skips conflicting keys and keeps the rest" do
@@ -123,6 +171,13 @@ RSpec.describe "insert_all / upsert_all", :integration do
         }.to raise_error(ArgumentError, /different ttl values/)
 
         expect(ttl_model.count).to eq(0)
+      end
+
+      # A where scope's ttl overwrites every row's ttl, so the rows share it.
+      it "takes the ttl from a where scope over the row values" do
+        ttl_model.where(ttl: 3600).insert_all([{key: "a", value: "x", ttl: 1}, {key: "b", value: "y", ttl: 2}])
+
+        expect(ttl_model.order(:key).pluck(:key)).to eq(%w[a b])
       end
 
       it "writes a batch whose rows share one ttl" do

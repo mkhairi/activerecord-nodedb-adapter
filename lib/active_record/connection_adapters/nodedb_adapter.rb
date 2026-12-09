@@ -109,27 +109,40 @@ module ActiveRecord
 
       # True when DESCRIBE reports KV storage.
       def kv_collection?(table_name)
-        query(NodeDB::SQL::Collection.describe(table_name), "SCHEMA").any? do |row|
-          row[0].to_s == "__storage" && row[1].to_s == "kv"
-        end
+        collection_storage(table_name) == "kv"
       end
 
       # NodeDB gives every row of a multi-row KV write one ttl: the last
       # non-NULL ttl in the statement. A row can expire early (#252). Refuse
-      # an insert_all / upsert_all whose rows carry different ttl values.
+      # an insert_all / upsert_all whose rows carry different ttl values. A
+      # where scope's ttl overwrites the row values, so compare merged rows.
+      #
+      # NodeDB rejects RETURNING inside an explicit transaction on the
+      # storages in NO_RETURNING_IN_TRANSACTION. There, leave off a RETURNING
+      # of the primary key, default or explicit. The call returns no rows.
+      # Any other list reaches NodeDB.
       def build_insert_sql(insert)
-        rows = insert.send(:insert_all).inserts
-        if rows.size > 1 && rows.first.key?("ttl")
+        insert_all = insert.send(:insert_all)
+        ttls = []
+        if insert_all.inserts.size > 1 && insert_all.keys.member?("ttl")
           type = insert.model.type_for_attribute("ttl")
-          ttls = rows.map { |row| type.cast(row["ttl"]) }.uniq
-          if ttls.size > 1 && kv_collection?(insert.model.table_name)
-            raise ArgumentError, "#{insert.model.table_name}: rows carry different ttl values " \
-              "#{ttls.inspect}. NodeDB applies one ttl to every row of a multi-row KV write. " \
-              "Split the call so each batch shares one ttl."
-          end
+          ttls = insert_all.map_key_with_value { |key, value| [key, value] }
+            .map { |pairs| type.cast(pairs.to_h["ttl"]) }.uniq
+        end
+        key_returning = transaction_open? && insert_all.returning &&
+          Array(insert_all.returning).map(&:to_s) == insert_all.primary_keys
+        storage = collection_storage(insert.model.table_name) if ttls.size > 1 || key_returning
+
+        if ttls.size > 1 && storage == "kv"
+          raise ArgumentError, "#{insert.model.table_name}: rows carry different ttl values " \
+            "#{ttls.inspect}. NodeDB applies one ttl to every row of a multi-row KV write. " \
+            "Split the call so each batch shares one ttl."
         end
 
-        super
+        sql = super
+        return sql unless key_returning && NO_RETURNING_IN_TRANSACTION.include?(storage)
+
+        sql.delete_suffix(" RETURNING #{insert.returning}")
       end
 
       # pgwire runs prepared statements. The native shim has no `prepare`,
@@ -183,6 +196,10 @@ module ActiveRecord
       # casters. Negative, so no OID the server sends can collide.
       VECTOR_OID = -1001
       GEOMETRY_OID = -1002
+
+      # DESCRIBE `__storage` types whose writes reject RETURNING inside an
+      # explicit transaction. Document collections accept it there.
+      NO_RETURNING_IN_TRANSACTION = %w[kv columnar spatial timeseries vector].freeze
 
       # Register NodeDB-specific Ruby type casters at connection bootstrap.
       # Pattern lifted from activerecord-postgis-adapter / clickhouse-activerecord:
@@ -351,15 +368,13 @@ module ActiveRecord
       alias_method :data_sources, :tables
 
       def primary_keys(table_name)
-        names = columns(table_name.to_s).map(&:name)
-        return ["id"] if names.include?("id")
+        rows = query(NodeDB::SQL::Collection.describe(table_name.to_s), "SCHEMA")
+        return ["id"] if rows.any? { |row| row[0].to_s == "id" }
 
         # A KV collection has no `id`. DESCRIBE flags its key column in the
         # fourth field, and insert_all / upsert_all need it as the conflict
         # target.
-        query(NodeDB::SQL::Collection.describe(table_name.to_s), "SCHEMA")
-          .select { |row| %w[t true].include?(row[3].to_s) }
-          .map { |row| row[0].to_s }
+        rows.select { |row| %w[t true].include?(row[3].to_s) }.map { |row| row[0].to_s }
       end
 
       def pk_and_sequence_for(_table)
@@ -482,24 +497,31 @@ module ActiveRecord
         end
       end
 
-      # NodeDB rejects RETURNING inside an explicit transaction on KV, columnar,
-      # spatial and timeseries collections. AR wraps create! in one. Document
-      # collections accept RETURNING there. AR copies a RETURNING value only
+      # NodeDB rejects RETURNING inside an explicit transaction on the
+      # storages in NO_RETURNING_IN_TRANSACTION. AR wraps create! in one.
+      # create! passes its primary key, and AR copies a RETURNING value only
       # into an attribute that is still nil. An INSERT that sets every wanted
-      # column reads nothing back, so leave the clause off. A lone `id` keeps
-      # RETURNING, so create! on a columnar or spatial collection keyed `id`
-      # still raises.
+      # column reads nothing back, so leave the clause off. A raw `insert`
+      # passes no primary key and returns the RETURNING value. It keeps the
+      # clause where NodeDB accepts it.
       def sql_for_insert(sql, pk, binds, returning)
         return super unless transaction_open?
 
-        if pk.nil? && (table_ref = extract_table_ref_from_insert_sql(sql))
-          pk = primary_key(table_ref) || false
-        end
+        raw = pk.nil?
+        table_ref = extract_table_ref_from_insert_sql(sql)
+        pk = primary_key(table_ref) || false if raw && table_ref
         wanted = Array(returning || pk || nil).map(&:to_s)
         supplied = sql[/\AINSERT INTO\s+\S+\s*\(([^)]*)\)/i, 1].to_s.split(",").map { |c| c.strip.delete('"') }
-        return [sql, binds] if wanted.any? && wanted != ["id"] && (wanted - supplied).empty?
+        return super if wanted.empty? || (wanted - supplied).any?
+        return super if raw && table_ref && !NO_RETURNING_IN_TRANSACTION.include?(collection_storage(table_ref))
 
-        super
+        [sql, binds]
+      end
+
+      # DESCRIBE's `__storage` type, such as kv, columnar or document_strict.
+      def collection_storage(table_name)
+        query(NodeDB::SQL::Collection.describe(table_name), "SCHEMA")
+          .find { |row| row[0].to_s == "__storage" }&.at(1)&.to_s
       end
 
       # NodeDB has no function defaults; skip the Regexp#match? that would fail

@@ -153,18 +153,15 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter do
         conn.drop_collection(converted, if_exists: true)
       end
 
-      # create! sends INSERT ... RETURNING with the key as a bound parameter
-      # over the extended protocol, the shape that used to answer without a
-      # RowDescription. With prepared statements off, AR inlines the values.
-      it "send INSERT ... RETURNING with a bound key and read the row back" do
-        insert = nil
-        capture = ->(*, payload) { insert ||= payload if payload[:sql].start_with?("INSERT") }
-        ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
-          PreparedWidget.create!(id: "a", n: 1)
-        end
+      # INSERT ... RETURNING with the key as a bound parameter over the
+      # extended protocol used to answer without a RowDescription. create!
+      # sets the key, so it sends no RETURNING inside its transaction.
+      # exec_insert sends the shape outside one.
+      it "send INSERT ... RETURNING with a bound key and read the key back" do
+        n = ActiveRecord::Relation::QueryAttribute.new("n", 1, ActiveRecord::Type::Integer.new)
+        result = conn.exec_insert(%(INSERT INTO "#{name}" (id, n) VALUES ($1, $2)), "SQL", [bind, n], "id")
 
-        expect(insert[:sql]).to include("RETURNING")
-        expect(insert[:binds].map(&:value)).to include("a")
+        expect(result.rows).to eq([["a"]])
         expect(PreparedWidget.find("a").n).to eq(1)
       end
     end
@@ -272,6 +269,48 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter do
       expect(model.find("s1").qty).to eq(3)
     ensure
       conn.drop_collection(cname, if_exists: true)
+    end
+
+    # Columnar and spatial collections need `id` in every INSERT, and reject
+    # RETURNING inside a transaction. create! sets `id`, so it reads nothing
+    # back. insert_all there leaves off the RETURNING of the key. A raw
+    # insert that sets the key leaves it off too, and returns nil.
+    it "create! and insert_all write to columnar and spatial collections keyed id" do
+      col = "#{name}_cid"
+      sp = "#{name}_sid"
+      vec = "#{name}_vid"
+      conn.execute("CREATE COLLECTION #{col} (id TEXT PRIMARY KEY, qty INT) WITH (engine='columnar')")
+      conn.execute("CREATE COLLECTION #{sp} (id TEXT PRIMARY KEY, geom GEOMETRY, label TEXT) WITH (engine='spatial')")
+      conn.execute("CREATE COLLECTION #{vec} (id TEXT PRIMARY KEY, embedding VECTOR(3)) " \
+        "WITH (engine='vector', vector_field='embedding', dim=3)")
+      col_model = Class.new(ActiveRecord::Base) do
+        self.table_name = col
+        def self.name = "TestColumnarId"
+      end
+      sp_model = Class.new(ActiveRecord::Base) do
+        self.table_name = sp
+        def self.name = "TestSpatialId"
+      end
+
+      col_model.create!(id: "c1", qty: 3)
+      sp_model.create!(id: "p1", label: "x")
+      result = col_model.transaction { col_model.insert_all([{id: "c2", qty: 4}, {id: "c3", qty: 5}]) }
+      sp_result = sp_model.transaction { sp_model.insert_all([{id: "p2", label: "y"}]) }
+      raw_id = conn.transaction { conn.insert(%(INSERT INTO "#{col}" (id, qty) VALUES ('c4', 6))) }
+      vec_id = conn.transaction { conn.insert(%(INSERT INTO "#{vec}" (id, embedding) VALUES ('v1', ARRAY[1.0, 2.0, 3.0]))) }
+
+      expect(col_model.find("c1").qty).to eq(3)
+      expect(sp_model.find("p1").label).to eq("x")
+      expect(result.rows).to eq([])
+      expect(sp_result.rows).to eq([])
+      expect([raw_id, vec_id]).to eq([nil, nil])
+      expect(col_model.order(:id).pluck(:id)).to eq(%w[c1 c2 c3 c4])
+      expect(sp_model.order(:id).pluck(:id)).to eq(%w[p1 p2])
+      expect(conn.select_values(%(SELECT id FROM "#{vec}"))).to eq(["v1"])
+    ensure
+      conn.drop_collection(col, if_exists: true)
+      conn.drop_collection(sp, if_exists: true)
+      conn.drop_collection(vec, if_exists: true)
     end
 
     it "indexes / foreign_keys / check_constraints return empty arrays" do
