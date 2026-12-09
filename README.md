@@ -45,7 +45,7 @@ handling and SQL building.
 | Ops surface       | `show_stats` / `show_metrics` / `show_memory` / `show_roles` / `show_tenant` / `show_tenants` / `set_tenant` (v0.3.0+) |
 | Test suite        | 191 examples against live NodeDB on `0a23cba1a` |
 | Rails versions    | 8.0+, verified on 8.1.3 |
-| Ruby versions     | 3.2+ (developed on 4.0.1) |
+| Ruby versions     | 4.0+ (developed on 4.0.1) |
 | NodeDB versions   | **0.7.0-dev**, `main` at `0a23cba1a` or newer (latest retest 2026-12-08) |
 | Sample app        | [mkhairi/nodedb-on-rails](https://github.com/mkhairi/nodedb-on-rails) (Rails 8.1, full CRUD demo across every NodeDB engine + ops dashboard + personalized PageRank + bitemporal AuditLog) |
 
@@ -452,7 +452,7 @@ end
 
 ## Requirements
 
-- Ruby 3.2+
+- Ruby 4.0+
 - Rails 8.0 or 8.1 (verified on 8.1.3). 8.2 is not supported yet.
 - **NodeDB 0.7.0-dev**, upstream `main` at `0a23cba1a` or newer, pgwire
   on port 6432 (and 6433 for the native transport). Builds up to
