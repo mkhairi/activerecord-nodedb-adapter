@@ -29,6 +29,8 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 ### Changed
 
 - Requires Ruby 4.0 or later. Breaking: Bundler refuses the gem on Ruby 3.x.
+- Requires Active Record 8.1. Rails 8.0 reached end of life on 2026-11-07.
+  Breaking: Bundler refuses the gem with Active Record 8.0.
 - `insert_all` and `upsert_all` on a KV collection raise `ArgumentError`
   when the rows carry different `ttl` values. NodeDB applies one `ttl` to
   every row of a multi-row write, so a row can expire early. A `where`
