@@ -33,7 +33,6 @@ Gem::Specification.new do |spec|
   # main (8.2.0.alpha). "< 8.2" admits them.
   spec.add_dependency "activerecord", ">= 8.1", "< 8.2.a"
   spec.add_dependency "nodedb-ruby", ">= 0.1.0.alpha.13"
-  spec.add_dependency "ostruct", "~> 0.6"
 
   spec.add_development_dependency "rspec", "~> 3.13"
   spec.add_development_dependency "rake", "~> 13.0"
