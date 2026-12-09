@@ -11,6 +11,15 @@ module ActiveRecord
         # `["0.1","0.2"]` (BUG-073), which stays accepted. We accept Ruby arrays of numerics on assignment and serialise them into
         # the literal NodeDB's INSERT path expects.
         class Vector < ActiveModel::Type::Value
+          # A serialized vector. The vector engine accepts only an array, so
+          # the adapter writes this as `ARRAY[...]` inline and as a `float8[]`
+          # parameter. `to_s` returns the `[0.1, 0.2]` text that a native bind
+          # sends. Rails reloads a saved attribute from this value, so `cast`
+          # takes it too.
+          Data = ::Data.define(:values) do
+            def to_s = "[" + values.join(", ") + "]"
+          end
+
           attr_reader :dim
 
           def initialize(sql_type: nil, dim: nil)
@@ -25,6 +34,7 @@ module ActiveRecord
             case value
             when nil then nil
             when Array then value.map(&:to_f)
+            when Data then value.values
             when String then begin
               JSON.parse(value.tr("{}", "[]")).map(&:to_f)
             rescue
@@ -36,7 +46,7 @@ module ActiveRecord
           def serialize(value)
             return nil if value.nil?
             arr = cast(value) or return nil
-            "[" + arr.join(", ") + "]"
+            Data.new(arr)
           end
 
           private

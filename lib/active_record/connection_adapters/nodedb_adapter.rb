@@ -197,6 +197,9 @@ module ActiveRecord
       VECTOR_OID = -1001
       GEOMETRY_OID = -1002
 
+      # PostgreSQL's float8[] type, for a vector bound as a parameter.
+      FLOAT8_ARRAY_OID = 1022
+
       # DESCRIBE `__storage` types whose writes reject RETURNING inside an
       # explicit transaction. Document collections accept it there.
       NO_RETURNING_IN_TRANSACTION = %w[kv columnar spatial timeseries vector].freeze
@@ -223,8 +226,13 @@ module ActiveRecord
       #
       #   quote([0.1, 0.2, 0.3])     # => "'[0.1, 0.2, 0.3]'"   (vector literal)
       #   quote({ "k" => 1 })        # => "'{\"k\":1}'"         (JSON literal)
+      #
+      # A VECTOR column value is a Vector::Data. The vector engine rejects
+      # a string there, so it goes inline as an ARRAY literal.
       def quote(value)
         case value
+        when Nodedb::Type::Vector::Data
+          "ARRAY[" + value.values.join(", ") + "]"
         when Array
           if value.all? { |v| v.is_a?(Numeric) }
             "'[" + value.join(", ") + "]'"
@@ -236,6 +244,17 @@ module ActiveRecord
         else
           super
         end
+      end
+
+      # create! and update! bind their values. NodeDB types an untyped
+      # parameter as text, which the vector engine rejects. Send a vector as
+      # a float8[] parameter. The native shim takes no typed parameter, so a
+      # native bind sends the text form.
+      def type_cast(value)
+        return super unless value.is_a?(Nodedb::Type::Vector::Data)
+        return value.to_s if native_transport?
+
+        {value: "{" + value.values.join(",") + "}", type: FLOAT8_ARRAY_OID, format: 0}
       end
 
       # Shared internals: run a SHOW command and return Array<Hash>.

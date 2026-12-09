@@ -39,6 +39,26 @@ returns its rows in both cases. That was checked in psql with
 `ORDER BY vector_distance(...)`, not through `search_vector`.
 See [Known issues](KNOWN_ISSUES.md).
 
+## Writing vectors
+
+A `VECTOR(n)` column takes a Ruby array of numbers. `create!` and
+`update!` write it on a schemaless, `document_strict` or vector-engine
+collection. `insert_all` writes it on the last two.
+
+```ruby
+create_collection :items, engine: :vector, id: false,
+  engine_options: {vector_field: "embedding", dim: 3} do |t|
+  t.text :id, primary_key: true
+  t.vector :embedding, dim: 3
+end
+
+Item.create!(id: "a", embedding: [0.1, 0.2, 0.3])
+```
+
+The vector engine accepts only an array. The adapter writes the value
+as an `ARRAY[...]` literal, or binds it as a `float8[]` parameter. Every
+`INSERT` on a vector-engine collection must set the vector field.
+
 ## Nearest-neighbour search
 
 ```ruby

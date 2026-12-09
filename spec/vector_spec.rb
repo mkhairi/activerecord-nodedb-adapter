@@ -8,6 +8,63 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::Type::Vector do
       expect(type.cast(text)).to eq([0.5, 1.5])
     end
   end
+
+  # The vector engine takes only an array: an ARRAY[...] literal inline, or a
+  # float8[] parameter. Document collections take both too.
+  it "serializes to a value the adapter writes as an array" do
+    data = described_class.new.serialize([0.5, 1.5])
+    conn = ActiveRecord::Base.connection
+
+    expect(data.to_s).to eq("[0.5, 1.5]")
+    expect(conn.quote(data)).to eq("ARRAY[0.5, 1.5]")
+    expect(conn.type_cast(data)).to eq(value: "{0.5,1.5}", type: 1022, format: 0)
+  end
+end
+
+RSpec.describe "AR writes to a VECTOR column", :integration do
+  let(:conn) { ActiveRecord::Base.connection }
+  let(:name) { "test_vecw_#{SecureRandom.hex(4)}" }
+  let(:model) do
+    tname = name
+    Class.new(ActiveRecord::Base) do
+      self.table_name = tname
+      def self.name = "TestVectorWrite"
+    end
+  end
+
+  after { conn.drop_collection(name, if_exists: true) }
+
+  {
+    "document_strict" => "WITH (engine='document_strict')",
+    "vector engine" => "WITH (engine='vector', vector_field='embedding', dim=3)"
+  }.each do |label, with|
+    it "create!, insert_all and update! write on a #{label} collection" do
+      conn.execute("CREATE COLLECTION #{name} (id TEXT PRIMARY KEY, embedding VECTOR(3), label TEXT) #{with}")
+
+      record = model.create!(id: "a", embedding: [1.0, 2.0, 3.0], label: "x")
+      created = record.embedding
+      model.insert_all([{id: "b", embedding: [3.0, 2.0, 1.0], label: "y"}])
+      model.transaction { model.insert_all([{id: "c", embedding: [1.0, 1.0, 1.0], label: "z"}]) }
+      record.update!(embedding: [9.0, 9.0, 9.0])
+
+      expect([created, record.embedding]).to eq([[1.0, 2.0, 3.0], [9.0, 9.0, 9.0]])
+      expect(model.order(:id).map { |r| [r.id, r.embedding] })
+        .to eq([["a", [9.0, 9.0, 9.0]], ["b", [3.0, 2.0, 1.0]], ["c", [1.0, 1.0, 1.0]]])
+    end
+  end
+
+  it "create! writes a vector that search_vector finds on a schemaless collection" do
+    conn.create_collection(name)
+    conn.create_vector_index("idx_#{name}_emb", on: name, column: :embedding, metric: :cosine, dim: 3)
+    model.include(NodeDB::Vector)
+    model.attribute :embedding, :vector
+
+    model.create!(id: "a", embedding: [0.1, 0.2, 0.3])
+    model.create!(id: "b", embedding: [0.9, 0.1, 0.0])
+
+    expect(model.search_vector(:embedding, [0.1, 0.2, 0.3], limit: 2).size).to eq(2)
+    expect(model.find("a").embedding).to eq([0.1, 0.2, 0.3])
+  end
 end
 
 RSpec.describe NodeDB::Vector, :integration do
