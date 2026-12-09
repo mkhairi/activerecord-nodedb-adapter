@@ -16,15 +16,22 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   reports the column DESCRIBE flags as the key when a collection has no
   `id`. Rails finds its `ON CONFLICT` target there. A KV model no longer
   needs `self.primary_key = :key` for `find`, `update!` or `destroy`.
-- `create!` works on KV and columnar collections whose key is not `id`.
-  NodeDB rejects `RETURNING` on those engines inside a transaction. The
-  adapter leaves `RETURNING` off when the `INSERT` already sets the key.
+- `create!` works on KV, columnar and spatial collections, keyed `id` or
+  not. NodeDB rejects `RETURNING` on those engines inside a transaction.
+  The adapter leaves `RETURNING` off when the `INSERT` already sets the key.
+- `insert_all` and `upsert_all` work inside a transaction on KV, columnar
+  and spatial collections. The adapter leaves off a `RETURNING` of the
+  primary key there, so the call returns no rows.
 
 ### Changed
 
 - `insert_all` and `upsert_all` on a KV collection raise `ArgumentError`
   when the rows carry different `ttl` values. NodeDB applies one `ttl` to
-  every row of a multi-row write, so a row can expire early.
+  every row of a multi-row write, so a row can expire early. A `where`
+  scope's `ttl` overwrites the row values, so that batch works.
+- Inside a transaction on KV, columnar, spatial, timeseries and vector
+  collections, a raw `connection.insert` that sets the key returns `nil`.
+  It raised before on columnar, spatial and vector collections keyed `id`.
 - Requires `nodedb-ruby >= 0.1.0.alpha.13`. On alpha.12,
   `search_vector` with `filter:` fails with a parse error. alpha.13 emits
   `SELECT * ... WHERE (<filter>) ORDER BY vector_distance(...) LIMIT k`.
