@@ -78,7 +78,7 @@ NodeDB uses `CREATE COLLECTION` instead of `CREATE TABLE` for schemaless/documen
 collections. The adapter provides helper methods:
 
 ```ruby
-class CreateArticles < ActiveRecord::Migration[7.1]
+class CreateArticles < ActiveRecord::Migration[8.1]
   def up
     create_collection :articles
     create_vector_index :idx_articles_embedding,
@@ -105,7 +105,7 @@ PostgreSQL-compatible DDL.
 ## Requirements
 
 - Ruby 4.0+
-- Rails 7.1+
+- Rails 8.1
 - NodeDB running with pgwire enabled (port 6432) — **latest upstream
   `main` recommended**; post-June builds changed the on-disk format, so
   start daemons on a fresh data directory
