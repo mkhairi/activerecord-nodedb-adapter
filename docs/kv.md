@@ -47,13 +47,10 @@ DELETE FROM kv_sessions WHERE key = 'sess_abc'
 `ttl:` is in seconds and must be positive. A `kv_set` without `ttl:`
 clears an existing TTL.
 
-`kv_set` writes one key per statement, so each key keeps its own TTL.
-Keep that shape in raw SQL. On upstream `0a23cba1a`, a multi-row
-`INSERT` or `UPSERT` gives every row one TTL. NodeDB uses the last
-non-NULL `ttl` in the statement. A row with a longer or NULL `ttl`
-expires early. A row with a shorter `ttl` outlives it. `insert_all` and
-`upsert_all` raise `ArgumentError` when the rows carry different `ttl`
-values. A `where(ttl: n)` scope sets one `ttl` on every row, so that
-batch works. A batch that shares one `ttl` works too. Inside a
+`kv_set` writes one key per statement. A multi-row `INSERT` or
+`UPSERT`, and `insert_all` or `upsert_all`, keeps each row's own `ttl`.
+Upstream builds before `05905cb68` give every row the last non-NULL
+`ttl` in the statement, so a row can expire early. A `where(ttl: n)`
+scope sets one `ttl` on every row. Inside a
 transaction, `insert_all` and `upsert_all` return no rows. NodeDB
 rejects `RETURNING` on a KV write there.

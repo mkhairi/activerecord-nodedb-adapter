@@ -112,32 +112,15 @@ module ActiveRecord
         collection_storage(table_name) == "kv"
       end
 
-      # NodeDB gives every row of a multi-row KV write one ttl: the last
-      # non-NULL ttl in the statement. A row can expire early (#252). Refuse
-      # an insert_all / upsert_all whose rows carry different ttl values. A
-      # where scope's ttl overwrites the row values, so compare merged rows.
-      #
       # NodeDB rejects RETURNING inside an explicit transaction on the
       # storages in NO_RETURNING_IN_TRANSACTION. There, leave off a RETURNING
       # of the primary key, default or explicit. The call returns no rows.
       # Any other list reaches NodeDB.
       def build_insert_sql(insert)
         insert_all = insert.send(:insert_all)
-        ttls = []
-        if insert_all.inserts.size > 1 && insert_all.keys.member?("ttl")
-          type = insert.model.type_for_attribute("ttl")
-          ttls = insert_all.map_key_with_value { |key, value| [key, value] }
-            .map { |pairs| type.cast(pairs.to_h["ttl"]) }.uniq
-        end
         key_returning = transaction_open? && insert_all.returning &&
           Array(insert_all.returning).map(&:to_s) == insert_all.primary_keys
-        storage = collection_storage(insert.model.table_name) if ttls.size > 1 || key_returning
-
-        if ttls.size > 1 && storage == "kv"
-          raise ArgumentError, "#{insert.model.table_name}: rows carry different ttl values " \
-            "#{ttls.inspect}. NodeDB applies one ttl to every row of a multi-row KV write. " \
-            "Split the call so each batch shares one ttl."
-        end
+        storage = collection_storage(insert.model.table_name) if key_returning
 
         sql = super
         return sql unless key_returning && NO_RETURNING_IN_TRANSACTION.include?(storage)
