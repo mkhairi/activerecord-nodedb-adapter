@@ -76,10 +76,11 @@ You write idiomatic AR; the adapter swallows the workaround:
   `[<microseconds>]` and a geometry as its SRID (`4326`), with no
   coordinates. pgwire returns a `Time` and GeoJSON. Native connections
   also run without prepared statements, because the shim has no
-  `prepare`. On `05905cb68`, a native `AS OF SYSTEM TIME NULL` read
-  names only the declared columns. `versions` and `history` rows carry
-  no `_ts_system` there. Native decoding is on hold until an official
-  client ships.
+  `prepare`. On `05905cb68`, a native `SELECT * ... AS OF SYSTEM TIME
+  NULL` on a `document_strict` collection names only the declared
+  columns, so a raw read loses the `_ts_*` values. `versions` and
+  `history` name their columns and keep them. Native decoding is on
+  hold until an official client ships.
 - **`joins(...).update_all` raises** — on AR 8.1 it emits
   `UPDATE ... FROM ... JOIN`, and NodeDB rejects a `JOIN` in an
   `UPDATE ... FROM` source. Scope the update through a subquery instead:
