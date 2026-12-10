@@ -9,14 +9,15 @@ comments). This list tracks the **latest upstream
 only** — resolved issues are pruned (git history and the CHANGELOG
 keep the record).
 
-Last retested: **2026-12-08** (nodedb 0.7.0-dev). The
-`joins(...).update_all` entry was retested against upstream `main` at
-`0a23cba1a`, where BUG-078 and BUG-087 to BUG-089 are fixed and pruned.
-The vector `metric` entry was found on `0a23cba1a`. The vector index,
-KV `ttl` and `RETURNING` transaction entries were found there on
-2026-12-09. The other entries were retested against `fb077ae98`.
-Everything tracked before `fb077ae98` is fixed and pruned except the
-entries below.
+Last retested: **2026-12-10** (nodedb 0.7.0-dev). Upstream `main` at
+`05905cb68` fixes BUG-086, BUG-090, BUG-091 and BUG-093, so their notes
+are pruned. BUG-092 is partly fixed there, and the vector index entry
+covers the rest. The native `AS OF SYSTEM TIME NULL` gap was found on
+`05905cb68`. The
+`joins(...).update_all` entry was retested on `0a23cba1a`. The
+`RETURNING` transaction entry was found there on 2026-12-09. The other
+entries were retested against `fb077ae98`. Everything tracked before
+`fb077ae98` is fixed and pruned except the entries below.
 
 One user-visible note: over **HTTP**, a projection whose output columns
 share a name emits `{"id": …, "id_1": …}`, because a JSON object cannot
@@ -63,11 +64,6 @@ You write idiomatic AR; the adapter swallows the workaround:
   helpers assume the `TIME_KEY` column is named `timestamp`.
 - **`DELETE` on a timeseries collection raises an error** — expire rows with
   `CREATE RETENTION POLICY`, or clear them with `TRUNCATE`.
-- **A multi-row KV write gives every row one `ttl`** — NodeDB applies
-  the last non-NULL `ttl` in the statement to every row, so a row can
-  expire early (BUG-093). `insert_all` and `upsert_all` raise
-  `ArgumentError` when the rows carry different `ttl` values. Split the
-  call so each batch shares one `ttl`, or write each key with `kv_set`.
 - **NodeDB rejects `RETURNING` inside a transaction on KV, columnar,
   spatial, timeseries and vector** — Rails transactional tests run each
   example in one. The adapter leaves `RETURNING` off when the `INSERT`
@@ -80,27 +76,23 @@ You write idiomatic AR; the adapter swallows the workaround:
   `[<microseconds>]` and a geometry as its SRID (`4326`), with no
   coordinates. pgwire returns a `Time` and GeoJSON. Native connections
   also run without prepared statements, because the shim has no
-  `prepare`. Native decoding is on hold until an official client ships.
+  `prepare`. On `05905cb68`, a native `AS OF SYSTEM TIME NULL` read
+  names only the declared columns. `versions` and `history` rows carry
+  no `_ts_system` there. Native decoding is on hold until an official
+  client ships.
 - **`joins(...).update_all` raises** — on AR 8.1 it emits
   `UPDATE ... FROM ... JOIN`, and NodeDB rejects a `JOIN` in an
   `UPDATE ... FROM` source. Scope the update through a subquery instead:
   `where(id: relation.select(:id)).update_all(...)`. `joins(...).delete_all`
   works.
-- **A vector index `metric` has no effect on search** —
-  `search_vector` emits `SEARCH ... USING VECTOR`, which ranks by squared
-  L2 for every metric. `distance` is the squared L2 distance, so
-  `metric: :cosine` and `:dot` give the same results as `:euclidean`.
-  With unit-length embeddings the order matches cosine. For cosine order
-  on other vectors, query
-  `ORDER BY vector_cosine_distance(embedding, ARRAY[...]) LIMIT k`
-  through `select_all`.
-- **Vector search on a schemaless collection needs its index first** —
-  with no vector index, `search_vector` returns `[]` and raises no error.
-  An index created after rows exist leaves those rows out of search
-  until NodeDB restarts or an `UPDATE` rewrites them. Stored rows stay
-  intact. Create the index before inserting rows. On a populated
-  collection, restart NodeDB after `create_vector_index`. Before the
-  restart, purge or undrop every soft-dropped `document_strict`
-  collection. A soft-dropped one with rows written in a transaction
-  blocks startup (BUG-086). A `document_strict` collection with a
-  declared `VECTOR(n)` column returns its rows in both cases (psql only).
+- **Vector search on a schemaless collection needs a vector index** —
+  with no index, `search_vector` raises `ActiveRecord::StatementInvalid`
+  with `not found`. The message does not name the missing index. Create
+  the index with `create_vector_index`. Two cases raise no error:
+  - With `filter:`, it returns the rows in squared L2 order. `distance`
+    and `surrogate` are `nil`.
+  - A collection created again under a dropped name returns `[]`. That
+    happens when the dropped collection had a vector index.
+
+  A `document_strict` collection with a declared `VECTOR(n)` column
+  needs no index (checked in psql).

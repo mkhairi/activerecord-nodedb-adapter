@@ -18,25 +18,14 @@ class Article < ApplicationRecord
 end
 ```
 
-Create the vector index before inserting rows. On upstream `0a23cba1a`,
-two NodeDB gaps hit a schemaless collection. Stored rows stay intact.
-
-- **No index:** `search_vector` returns `[]` and raises no error.
-- **Index created after the rows:** search leaves out the rows stored
-  before the index. A row comes back after an `UPDATE` rewrites it. All
-  rows come back after a NodeDB restart. Both recoveries were checked in
-  psql only.
-
-For a collection that already holds rows, restart NodeDB after the
-`create_vector_index` migration. Before the restart, run
-`UNDROP COLLECTION` or `DROP COLLECTION ... PURGE` on every soft-dropped
-`document_strict` collection. A soft-dropped `document_strict`
-collection with rows written in a transaction blocks NodeDB startup
-([#222](https://github.com/mkhairi/activerecord-nodedb-adapter/issues/222)).
-
-A `document_strict` collection with a declared `VECTOR(n)` column
-returns its rows in both cases. That was checked in psql with
-`ORDER BY vector_distance(...)`, not through `search_vector`.
+A schemaless collection needs a vector index before `search_vector`
+runs. With no index, `search_vector` raises
+`ActiveRecord::StatementInvalid` with `not found`. With `filter:` it
+raises no error and returns rows with a `nil` `distance`. A collection
+created again under a dropped name returns `[]` when the dropped one
+had a vector index. An index created after the rows exist covers those
+rows. A `document_strict` collection with a declared `VECTOR(n)` column
+needs no index (checked in psql).
 See [Known issues](KNOWN_ISSUES.md).
 
 ## Writing vectors
@@ -96,16 +85,12 @@ filtered search emits the `SELECT` that `SEARCH` rewrites into.
 | `metric` | `:cosine`, `:dot`, `:euclidean` | `:cosine` |
 | `dim` | integer | required |
 
-On upstream `0a23cba1a`, NodeDB accepts the `metric`, but search ignores
-it. `search_vector` ranks by squared L2 for every metric, and
-`distance` is the squared L2 distance.
+`search_vector` ranks by the index `metric` and returns its
+`distance`:
 
-- **Unit-length vectors:** store unit-length embeddings and query with a
-  unit-length vector. The order then matches cosine. Half the `distance`
-  is the cosine distance.
-- **Cosine distance:** for other vectors, query
-  `ORDER BY vector_cosine_distance(embedding, ARRAY[...]) LIMIT k`
-  through `select_all`. Whether that path uses the HNSW index is
-  unconfirmed.
+- **`:cosine`:** the cosine distance.
+- **`:dot`:** the negative inner product.
+- **`:euclidean`:** the squared L2 distance.
 
-See [Known issues](KNOWN_ISSUES.md).
+Upstream builds before `05905cb68` ignore the `metric` and rank by
+squared L2 for every metric.

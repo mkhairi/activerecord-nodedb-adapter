@@ -34,10 +34,15 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 - Drops the `ostruct` runtime dependency. The adapter does not use
   `OpenStruct`. Breaking: an app that uses `OpenStruct` must add
   `ostruct` to its own Gemfile.
-- `insert_all` and `upsert_all` on a KV collection raise `ArgumentError`
-  when the rows carry different `ttl` values. NodeDB applies one `ttl` to
-  every row of a multi-row write, so a row can expire early. A `where`
-  scope's `ttl` overwrites the row values, so that batch works.
+- Requires NodeDB upstream `main` at `05905cb68` or newer. There, each
+  row of a multi-row KV write keeps its own `ttl`. `insert_all` and
+  `upsert_all` pass the row values through. Older builds give every row
+  one `ttl`, so a row can expire early.
+- The vector docs describe the index `metric` as applied. On
+  `05905cb68`, `search_vector` ranks and reports `distance` by the
+  index metric. With no index on a schemaless collection, it raises
+  `not found`. `docs/KNOWN_ISSUES.md` lists two cases that raise no
+  error.
 - Inside a transaction on KV, columnar, spatial, timeseries and vector
   collections, a raw `connection.insert` that sets the key returns `nil`.
   It raised before on columnar, spatial and vector collections keyed `id`.

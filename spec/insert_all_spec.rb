@@ -146,9 +146,8 @@ RSpec.describe "insert_all / upsert_all", :integration do
       expect(kv_model.pluck(:key)).to eq(["a"])
     end
 
-    # NodeDB gives every row of a multi-row KV write the last non-NULL ttl
-    # in the statement. A row can expire early. The adapter refuses a
-    # batch whose rows carry different ttl values.
+    # Each row of a multi-row KV write keeps its own ttl. Upstream builds
+    # before 05905cb68 gave every row the last non-NULL ttl in the statement.
     context "with a declared ttl column" do
       let(:ttl_name) { "test_ia_kvttl_#{SecureRandom.hex(4)}" }
       let(:ttl_model) do
@@ -162,21 +161,26 @@ RSpec.describe "insert_all / upsert_all", :integration do
       before { conn.execute("CREATE COLLECTION #{ttl_name} (key TEXT PRIMARY KEY, value TEXT, ttl INT) WITH (engine='kv')") }
       after { conn.drop_collection(ttl_name, if_exists: true) }
 
-      it "refuses rows with different ttl values and writes nothing" do
-        expect {
-          ttl_model.insert_all([{key: "a", value: "x", ttl: 3600}, {key: "b", value: "y", ttl: nil}])
-        }.to raise_error(ArgumentError, /different ttl values/)
-        expect {
-          ttl_model.upsert_all([{key: "a", value: "x", ttl: 3600}, {key: "b", value: "y", ttl: 3}])
-        }.to raise_error(ArgumentError, /different ttl values/)
+      it "keeps each row's own ttl in insert_all and upsert_all" do
+        ttl_model.insert_all([{key: "a", value: "x", ttl: 3600}, {key: "b", value: "y", ttl: 2}, {key: "c", value: "z", ttl: nil}])
+        ttl_model.upsert_all([{key: "d", value: "x", ttl: 3600}, {key: "e", value: "y", ttl: 2}])
+        expect(ttl_model.order(:key).pluck(:key)).to eq(%w[a b c d e])
 
-        expect(ttl_model.count).to eq(0)
+        # The 2-second rows expire. The 3600-second and NULL-ttl rows stay.
+        deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10
+        keys = ttl_model.order(:key).pluck(:key)
+        while keys.size > 3 && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+          sleep 0.5
+          keys = ttl_model.order(:key).pluck(:key)
+        end
+        expect(keys).to eq(%w[a c d])
       end
 
       # A where scope's ttl overwrites every row's ttl, so the rows share it.
       it "takes the ttl from a where scope over the row values" do
         ttl_model.where(ttl: 3600).insert_all([{key: "a", value: "x", ttl: 1}, {key: "b", value: "y", ttl: 2}])
 
+        sleep 4
         expect(ttl_model.order(:key).pluck(:key)).to eq(%w[a b])
       end
 
