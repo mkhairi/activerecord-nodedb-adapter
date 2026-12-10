@@ -25,6 +25,11 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 - `insert_all` and `upsert_all` work inside a transaction on KV, columnar
   and spatial collections. The adapter leaves off a `RETURNING` of the
   primary key there, so the call returns no rows.
+- `versions` and `history` keep `_ts_system`, `_ts_valid_from` and
+  `_ts_valid_until` over the native transport on a `document_strict`
+  collection. On `05905cb68`, native `SELECT * ... AS OF SYSTEM TIME NULL`
+  names only the declared columns there. The adapter now names every
+  column. A schemaless collection keeps `SELECT *`.
 
 ### Changed
 

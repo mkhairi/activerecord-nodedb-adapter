@@ -36,7 +36,7 @@ module NodeDB
       # commit timestamp in ms. Sorted oldest-first client-side.
       def versions(include_tombstones: false)
         NodeDB::Bitemporal.version_rows(
-          connection.select_all("SELECT * FROM #{table_name} AS OF SYSTEM TIME NULL"),
+          connection.select_all("SELECT #{version_select_list} FROM #{table_name} AS OF SYSTEM TIME NULL"),
           include_tombstones: include_tombstones
         )
       end
@@ -45,14 +45,31 @@ module NodeDB
       def history(pk_value, include_tombstones: false)
         NodeDB::Bitemporal.version_rows(
           connection.select_all(
-            "SELECT * FROM #{table_name} AS OF SYSTEM TIME NULL " \
+            "SELECT #{version_select_list} FROM #{table_name} AS OF SYSTEM TIME NULL " \
             "WHERE #{primary_key} = #{connection.quote(pk_value)}"
           ),
           include_tombstones: include_tombstones
         )
       end
+
+      private
+
+      # BUG-094 (#261): on 05905cb68, a native `SELECT * ... AS OF SYSTEM
+      # TIME NULL` on a document_strict collection names only the declared
+      # columns. It sends the three `_ts_*` values too, so they drop. A
+      # named list keeps them on both transports. A schemaless collection
+      # reads right with `SELECT *` and has no fixed column list, so it
+      # keeps `*`. Revisit when upstream fixes it: go back to `SELECT *`.
+      def version_select_list
+        return "*" unless connection.send(:collection_storage, table_name) == "document_strict"
+
+        # The schema cache list keeps ignored_columns, as `SELECT *` does.
+        names = connection.schema_cache.columns(table_name).map(&:name) - NodeDB::Bitemporal::VERSION_COLUMNS
+        (names.map { |c| connection.quote_column_name(c) } + NodeDB::Bitemporal::VERSION_COLUMNS).join(", ")
+      end
     end
 
+    VERSION_COLUMNS = %w[_ts_system _ts_valid_from _ts_valid_until].freeze
     TOMBSTONE_VALID_UNTIL = -(2**63)
 
     def self.version_rows(rows, include_tombstones:)
