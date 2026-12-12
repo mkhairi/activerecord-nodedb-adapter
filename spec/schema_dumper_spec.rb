@@ -116,6 +116,20 @@ RSpec.describe "SchemaDumper vs tenant-homed collections", :integration do
     conn.drop_collection(bare, if_exists: true)
   end
 
+  it "skips an ND array with a comment line instead of dumping it" do
+    arr = "kept_dump_arr_#{SecureRandom.hex(4)}"
+    conn.execute("CREATE ARRAY #{arr} DIMS (x INT64 [0..9], y INT64 [0..9]) ATTRS (v FLOAT64) TILE_EXTENTS (5, 5)")
+
+    stream = StringIO.new
+    conn.create_schema_dumper({}).dump(stream)
+
+    expect(stream.string).not_to include(%(create_collection "#{arr}"))
+    expect(stream.string).not_to include("engine: :array")
+    expect(stream.string).to include(%(# array "#{arr}" not dumped))
+  ensure
+    conn.execute("DROP ARRAY IF EXISTS #{arr}")
+  end
+
   it "dumps without raising and omits collections it cannot DESCRIBE" do
     listed = conn.execute("SHOW COLLECTIONS").to_a.map { |r| r["name"] }
     expect(listed).to include("spec_tenant_scratch") # precondition: daemon-wide listing
