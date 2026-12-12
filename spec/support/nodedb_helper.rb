@@ -45,9 +45,12 @@ module NodedbHelper
   SPEC_COLLECTION_PREFIXES = %w[
     bt_spec_ bt_dump_ cols_spec_ dequal_ kept_dump_ myapp_tmp_
     nv_native_ plain_dump_ test_adapter_ test_articles_ test_ia_
-    test_metrics_ test_posts_ test_social_ test_tdef_ txn_delete_
-    vquery_bypass_
+    test_kv_ test_metrics_ test_posts_ test_social_ test_tdef_
+    txn_delete_ vquery_bypass_
   ].freeze
+
+  # Spec prefixes that hold a KV collection and are not swept above.
+  KV_PURGE_PREFIXES = (SPEC_COLLECTION_PREFIXES + %w[plugin_spec_ seq_spec_]).freeze
 
   # Drop collections leaked by earlier interrupted runs so they neither
   # accumulate nor collide with this run's fixtures.
@@ -62,7 +65,21 @@ module NodedbHelper
         nil
       end
     end
+    purge_dropped_kv!(conn)
     sweep_leaked_databases!(conn)
+  end
+
+  # A soft-dropped KV collection keeps its memory charged until its
+  # retention ends. Repeated runs then exhaust the KV budget and the
+  # daemon rejects every KV write. PURGE releases the charge.
+  def self.purge_dropped_kv!(conn)
+    conn.select_rows("SELECT name FROM _system.dropped_collections WHERE engine_type = 'kv'").flatten.each do |name|
+      next unless KV_PURGE_PREFIXES.any? { |p| name.start_with?(p) }
+
+      conn.execute("DROP COLLECTION #{name} PURGE")
+    end
+  rescue ActiveRecord::StatementInvalid
+    nil
   end
 
   # database_tasks_spec creates `ar_tasks_*` databases. A killed run
