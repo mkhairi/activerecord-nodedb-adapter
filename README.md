@@ -2,7 +2,7 @@
 
 > ## ⚠️ ALPHA — DO NOT USE IN PRODUCTION
 >
-> Version: **`0.1.0.alpha.18`**. Requires NodeDB **0.7.0-dev**, upstream
+> Version: **`0.1.0.alpha.19`**. Requires NodeDB **0.7.0-dev**, upstream
 > `main` at `05905cb68` or newer, and
 > `nodedb-ruby >= 0.1.0.alpha.13`.
 >
@@ -43,10 +43,10 @@ handling and SQL building.
 | Migration DSL     | Working — `create_collection` (with `bitemporal:` flag on v0.3.0+), `create_vector_index`, `drop_collection` |
 | Model concerns    | Vector, Graph (with `graph_stats` on v0.3.0+), Timeseries, Spatial, KV, FTS |
 | Ops surface       | `show_stats` / `show_metrics` / `show_memory` / `show_roles` / `show_tenant` / `show_tenants` / `set_tenant` (v0.3.0+) |
-| Test suite        | 214 examples against live NodeDB on `05905cb68` |
+| Test suite        | 227 examples against live NodeDB on `05905cb68` |
 | Rails versions    | 8.1, checked on 8.1.3 |
 | Ruby versions     | 4.0+ (developed on 4.0.1) |
-| NodeDB versions   | **0.7.0-dev**, `main` at `05905cb68` or newer (latest retest 2026-12-10) |
+| NodeDB versions   | **0.7.0-dev**, `main` at `05905cb68` or newer (latest retest 2026-12-13) |
 | Sample app        | [mkhairi/nodedb-on-rails](https://github.com/mkhairi/nodedb-on-rails) (Rails 8.1, full CRUD demo across every NodeDB engine + ops dashboard + personalized PageRank + bitemporal AuditLog) |
 
 ## Installation
@@ -532,7 +532,7 @@ Moved to [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md) — NodeDB-side
 quirks grouped by user impact (adapter-compensated, requires awareness).
 Per-bug reproductions and workaround history
 live in the [issue tracker](https://github.com/mkhairi/activerecord-nodedb-adapter/issues?q=%22%5Bupstream%3ANodeDB%5D%22).
-Last retested 2026-12-10 against upstream `05905cb68`.
+Last retested 2026-12-13 against upstream `05905cb68`.
 
 ## License
 
