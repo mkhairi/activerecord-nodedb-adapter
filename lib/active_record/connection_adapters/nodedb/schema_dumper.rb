@@ -67,6 +67,13 @@ module ActiveRecord
             return
           end
           engine = detect_engine(rows)
+          # DESCRIBE does not expose the cell order, tile order or WITH
+          # options of an ND array, so a rebuilt statement would be lossy.
+          if engine == "array"
+            stream.puts "  # array #{name.inspect} not dumped: schema.rb cannot recreate it. Run CREATE ARRAY by hand."
+            stream.puts
+            return
+          end
           helper = ENGINE_HELPER[engine] || "create_collection"
           user_columns = extract_user_columns(rows)
 

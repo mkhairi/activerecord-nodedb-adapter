@@ -492,7 +492,8 @@ end
       AR's concurrent-migration guard doesn't trip — pair returns `true`
 - [x] `Nodedb::SchemaDumper` emits engine-aware DDL into `db/schema.rb` —
       keeps explicit PRIMARY KEY columns and the `bitemporal: true` flag,
-      skips internal collections, honors `ActiveRecord::SchemaDumper.ignore_tables`
+      skips internal collections, skips ND arrays with a comment line,
+      honors `ActiveRecord::SchemaDumper.ignore_tables`
 - [x] Type casters: `attribute :col, :vector` / `:json` / `:geometry`
 - [x] Quoting hooks: `Array<Numeric>` → VECTOR literal, `Hash` → JSON literal
 - [x] `connection.with_settings { … }` block for scoped session vars
