@@ -10,6 +10,12 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+## [0.1.0.alpha.19] — 2026-12-13
+
+Tracks NodeDB upstream 0.7.0-dev at `05905cb68`. Requires NodeDB
+upstream `main` at `05905cb68` or newer, `nodedb-ruby >= 0.1.0.alpha.13`,
+`activerecord >= 8.1, < 8.2.a` and Ruby 4.0 or later.
+
 ### Fixed
 
 - `insert_all` and `upsert_all` work on a KV collection. `primary_keys`
