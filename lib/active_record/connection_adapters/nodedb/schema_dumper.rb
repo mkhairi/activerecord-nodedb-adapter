@@ -40,7 +40,7 @@ module ActiveRecord
           /\Abt_spec_/, /\Abt_dump_/, /\Acols_spec_/, /\Adequal_/,
           /\Amyapp_tmp_/, /\Anv_native_/, /\Aplain_dump_/,
           /\Asmoke_/, /\Atest_adapter_/, /\Atest_articles_/, /\Atest_ia_/,
-          /\Atest_metrics_/, /\Atest_posts_/, /\Atest_social_/,
+          /\Atest_kv_/, /\Atest_metrics_/, /\Atest_posts_/, /\Atest_social_/,
           /\Atest_tdef_/, /\Atxn_delete_/, /\Avquery_bypass_/
         ].freeze
 
