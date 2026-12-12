@@ -32,7 +32,7 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   column. A schemaless collection keeps `SELECT *`.
 - The schema dumper wrote an ND array as `create_collection ... engine: :array`.
   `db:schema:load` cannot run that line. The dumper now writes a comment line
-  that names the array, and skips it.
+  that names the array, and skips it. (#264)
 
 ### Changed
 
