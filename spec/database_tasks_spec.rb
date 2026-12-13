@@ -15,7 +15,8 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::DatabaseTasks do
     uri = URI.parse(NodedbHelper::NODEDB_URL)
     pg = PG.connect(host: uri.host, port: uri.port || 6432, dbname: NodedbHelper::NODEDB_DATABASE,
       user: uri.user, password: uri.password)
-    pg.exec("DROP DATABASE IF EXISTS #{pg.quote_ident(name)}")
+    # CASCADE: the purge spec leaves schema_migrations in the database.
+    pg.exec("DROP DATABASE IF EXISTS #{pg.quote_ident(name)} CASCADE")
   ensure
     pg&.close
   end
@@ -50,6 +51,24 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::DatabaseTasks do
 
         expect { described_class.new(db_config).create }
           .to raise_error(ActiveRecord::DatabaseAlreadyExists, /already exists/)
+      end
+
+      # Runs inside the spec's own database: SHOW COLLECTIONS lists only the
+      # session's database, so the purge cannot reach `default`.
+      it "purges collections and ND arrays, and keeps the schema_migrations collection" do
+        tasks = described_class.new(db_config)
+        tasks.create
+        conn = ActiveRecord::Base.connection
+        conn.pool.schema_migration.create_table
+        conn.create_collection("purge_doc")
+        conn.create_array("purge_arr", dims: {x: 0..9}, attrs: {v: :float64}, tile_extents: [5])
+        # Guard: a build that ignores the requested name binds `default`,
+        # and the purge would then drop the shared collections.
+        expect(conn.select_value("SELECT current_database()")).to eq(name)
+
+        tasks.purge
+
+        expect(conn.collections).to contain_exactly("schema_migrations")
       end
     end
   end

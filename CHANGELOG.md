@@ -10,6 +10,25 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Added
+
+- `create_array` and `drop_array` migration helpers for ND arrays. A dim
+  takes an integer Range or its type and bounds as a String.
+
+### Changed
+
+- The schema dumper writes an ND array as `create_array` instead of a
+  comment line, so `db:schema:load` recreates it. DESCRIBE does not report
+  the cell order, tile order, GEOREF or `WITH` options: the reload uses
+  the server defaults for those.
+
+### Fixed
+
+- `db:purge`, `db:test:prepare` and a stale-schema `db:prepare` left ND
+  arrays in place: the purge sent `DROP COLLECTION`, which does not remove
+  an array. The purge now sends `DROP ARRAY` for a collection that SHOW
+  COLLECTIONS marks as an array. `db:reset` does not purge in Rails 8.1.
+
 ## [0.1.0.alpha.19] — 2026-12-13
 
 Tracks NodeDB upstream 0.7.0-dev at `05905cb68`. Requires NodeDB

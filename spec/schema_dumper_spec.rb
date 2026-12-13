@@ -116,18 +116,26 @@ RSpec.describe "SchemaDumper vs tenant-homed collections", :integration do
     conn.drop_collection(bare, if_exists: true)
   end
 
-  it "skips an ND array with a comment line instead of dumping it" do
+  it "dumps an ND array as a create_array call that recreates it" do
     arr = "kept_dump_arr_#{SecureRandom.hex(4)}"
-    conn.execute("CREATE ARRAY #{arr} DIMS (x INT64 [0..9], y INT64 [0..9]) ATTRS (v FLOAT64) TILE_EXTENTS (5, 5)")
+    conn.execute("CREATE ARRAY #{arr} DIMS (x INT64 [0..9], y INT64 [-5..5]) " \
+                 "ATTRS (v FLOAT64, tag STRING NOT NULL) TILE_EXTENTS (5, 5)")
+    original = conn.execute("DESCRIBE #{arr}").to_a
 
     stream = StringIO.new
     conn.create_schema_dumper({}).dump(stream)
+    dumped = stream.string[/^  create_array "#{arr}",.*?\n\n/m]
 
     expect(stream.string).not_to include(%(create_collection "#{arr}"))
-    expect(stream.string).not_to include("engine: :array")
-    expect(stream.string).to include(%(# array "#{arr}" not dumped))
+    expect(dumped).to include(%(dims: {x: "INT64 [0..9]", y: "INT64 [-5..5]"}))
+    expect(dumped).to include(%(attrs: {v: "FLOAT64", tag: "STRING NOT NULL"}))
+    expect(dumped).to include("tile_extents: [5, 5]")
+
+    conn.drop_array(arr)
+    conn.instance_eval(dumped)
+    expect(conn.execute("DESCRIBE #{arr}").to_a).to eq(original)
   ensure
-    conn.execute("DROP ARRAY IF EXISTS #{arr}")
+    conn.drop_array(arr, if_exists: true)
   end
 
   it "dumps without raising and omits collections it cannot DESCRIBE" do
