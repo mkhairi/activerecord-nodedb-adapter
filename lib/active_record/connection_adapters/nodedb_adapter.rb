@@ -81,6 +81,23 @@ module ActiveRecord
         Nodedb::TableDefinition.new(self, name, **options)
       end
 
+      # NodeDB rejects PostgreSQL's `character varying`. It accepts
+      # `varchar` and `varchar(n)`.
+      def self.native_database_types # :nodoc:
+        @nodedb_native_database_types ||= super.merge(string: {name: "varchar"})
+      end
+
+      # Timestamp types whose precision suffix NodeDB rejects.
+      PRECISION_LESS_TYPES = %w[datetime timestamp timestamptz].freeze
+
+      # NodeDB rejects a precision suffix such as `timestamp(6)`. Rails
+      # gives every datetime column precision 6, so leave the suffix off.
+      # NodeDB keeps microseconds without it.
+      def type_to_sql(type, precision: nil, **options) # :nodoc:
+        precision = nil if PRECISION_LESS_TYPES.include?(type.to_s)
+        super
+      end
+
       # Let Rails generators accept NodeDB column types
       # (GeneratedAttribute.valid_type? consults the adapter class).
       def self.valid_type?(type)
