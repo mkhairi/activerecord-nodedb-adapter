@@ -56,11 +56,17 @@ module NodedbHelper
   # accumulate nor collide with this run's fixtures.
   def self.sweep_leaked_collections!
     conn = ActiveRecord::Base.connection
-    conn.collections.each do |name|
+    conn.execute_nodedb(NodeDB::SQL::Collection.show).each do |row|
+      name = row["name"]
       next unless SPEC_COLLECTION_PREFIXES.any? { |p| name.start_with?(p) }
 
       begin
-        conn.drop_collection(name, if_exists: true)
+        # DROP COLLECTION leaves an ND array in place.
+        if row["partition_strategy"] == "array"
+          conn.drop_array(name, if_exists: true)
+        else
+          conn.drop_collection(name, if_exists: true)
+        end
       rescue ActiveRecord::StatementInvalid
         nil
       end
@@ -86,7 +92,7 @@ module NodedbHelper
   # leaves them behind, so the suite sweep drops them by name.
   def self.sweep_leaked_databases!(conn)
     conn.select_rows("SHOW DATABASES").map(&:first).grep(/\Aar_tasks_/).each do |name|
-      conn.execute("DROP DATABASE IF EXISTS #{conn.quote_column_name(name)}")
+      conn.execute("DROP DATABASE IF EXISTS #{conn.quote_column_name(name)} CASCADE")
     end
   end
 end

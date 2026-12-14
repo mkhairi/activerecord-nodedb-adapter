@@ -67,13 +67,8 @@ module ActiveRecord
             return
           end
           engine = detect_engine(rows)
-          # DESCRIBE does not expose the cell order, tile order or WITH
-          # options of an ND array, so a rebuilt statement would be lossy.
-          if engine == "array"
-            stream.puts "  # array #{name.inspect} not dumped: schema.rb cannot recreate it. Run CREATE ARRAY by hand."
-            stream.puts
-            return
-          end
+          return dump_array(name, rows, stream) if engine == "array"
+
           helper = ENGINE_HELPER[engine] || "create_collection"
           user_columns = extract_user_columns(rows)
 
@@ -89,6 +84,32 @@ module ActiveRecord
           else
             stream.puts
           end
+          stream.puts
+        end
+
+        # DESCRIBE gives an array's dims (`INT64 DIM [0..9]`), attrs and
+        # `__tile_extents`. It does not give the cell order, tile order,
+        # GEOREF, attr metadata or WITH options, so the reload takes the
+        # server defaults for those (HILBERT for both orders).
+        def dump_array(name, rows, stream)
+          dims, attrs = rows.reject { |r| r["field"].start_with?("__") }
+            .partition { |r| r["type"].include?(" DIM ") }
+          # Every server value goes into schema.rb as a Ruby literal: a key
+          # through Symbol#inspect (`x:` or `"odd name":`), extents as integers.
+          key = ->(r) { "#{r["field"].to_sym.inspect.delete_prefix(":")}:" }
+          extents = rows.find { |r| r["field"] == "__tile_extents" }.fetch("type")
+            .split(",").map { |n| Integer(n.strip, 10) }
+          dim_list = dims.map { |r| "#{key.call(r)} #{r["type"].sub(" DIM ", " ").inspect}" }
+          attr_list = attrs.map do |r|
+            type = (r["nullable"] == "false") ? "#{r["type"]} NOT NULL" : r["type"]
+            "#{key.call(r)} #{type.inspect}"
+          end
+
+          stream.puts "  # Cell order, tile order, GEOREF and WITH options are not in DESCRIBE: the server defaults apply."
+          stream.puts "  create_array #{name.inspect},"
+          stream.puts "    dims: {#{dim_list.join(", ")}},"
+          stream.puts "    attrs: {#{attr_list.join(", ")}},"
+          stream.puts "    tile_extents: #{extents.inspect}"
           stream.puts
         end
 

@@ -124,6 +124,35 @@ module ActiveRecord
           raise unless e.message.include?("does not exist")
         end
 
+        # CREATE ARRAY: an ND array of cells addressed by coordinates. Each
+        # `dims:` value is an integer Range, written as `INT64 [lo..hi]`, or
+        # the type and bounds as a String (`"FLOAT64 [0.0..1.0]"`). Each
+        # `attrs:` value is a type: a Symbol is upcased, a String is sent
+        # as written (`"STRING NOT NULL"`). The server defaults
+        # `cell_order:` and `tile_order:` to HILBERT.
+        #
+        #   create_array :elevation,
+        #     dims: { lon: 0..99, lat: 0..99 },
+        #     attrs: { height: :float64, label: :string },
+        #     tile_extents: [10, 10]
+        def create_array(name, dims:, attrs:, tile_extents:, cell_order: nil, tile_order: nil)
+          dim_sql = dims.map do |dim, spec|
+            spec.is_a?(Range) ? "#{dim} INT64 [#{Integer(spec.min)}..#{Integer(spec.max)}]" : "#{dim} #{spec}"
+          end
+          attr_sql = attrs.map { |attr, type| "#{attr} #{type.is_a?(Symbol) ? type.to_s.upcase : type}" }
+          sql = "CREATE ARRAY #{name} DIMS (#{dim_sql.join(", ")}) ATTRS (#{attr_sql.join(", ")}) " \
+                 "TILE_EXTENTS (#{Array(tile_extents).map { |n| Integer(n) }.join(", ")})"
+          sql << " CELL_ORDER #{cell_order.to_s.upcase}" if cell_order
+          sql << " TILE_ORDER #{tile_order.to_s.upcase}" if tile_order
+          execute_nodedb(sql)
+        end
+
+        # DROP COLLECTION leaves an array in place. The server has no PURGE
+        # form of DROP ARRAY.
+        def drop_array(name, if_exists: false)
+          execute_nodedb("DROP ARRAY #{"IF EXISTS " if if_exists}#{name}")
+        end
+
         def drop_collection(collection_name, if_exists: false)
           sql = if if_exists
             NodeDB::SQL::Collection.drop_if_exists(collection_name.to_s)

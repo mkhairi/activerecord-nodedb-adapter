@@ -36,13 +36,22 @@ module ActiveRecord
         end
 
         def purge(*)
-          # `db:reset` / `db:test:prepare` call this. Iterate collections
+          # `db:purge`, `db:test:prepare` and a stale-schema `db:prepare`
+          # call this. Iterate collections
           # and DROP each one (NodeDB's analogue of TRUNCATE TABLE for
           # cleanup). Skips schema_migrations / ar_internal_metadata so
-          # AR's tracking survives.
-          connection.collections.each do |name|
+          # AR's tracking survives. DROP COLLECTION leaves an ND array in
+          # place, so an array goes through DROP ARRAY. SHOW COLLECTIONS
+          # marks one with partition_strategy "array".
+          connection.execute_nodedb(NodeDB::SQL::Collection.show).each do |row|
+            name = row["name"]
             next if %w[schema_migrations ar_internal_metadata].include?(name)
-            connection.drop_collection(name, if_exists: true)
+
+            if row["partition_strategy"] == "array"
+              connection.drop_array(name, if_exists: true)
+            else
+              connection.drop_collection(name, if_exists: true)
+            end
           end
         end
 

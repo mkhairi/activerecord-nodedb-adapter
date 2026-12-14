@@ -301,6 +301,26 @@ create_document_strict :articles do |t|
 end
 ```
 
+### ND arrays
+
+An array holds cells addressed by coordinates, and each cell has typed
+attributes. `DROP COLLECTION` does not remove an array: use `drop_array`.
+
+```ruby
+create_array :elevation,
+  dims: { lon: 0..99, lat: 0..99 },       # Range -> INT64 [0..99]
+  attrs: { height: :float64, label: "STRING NOT NULL" },
+  tile_extents: [10, 10],
+  cell_order: :hilbert                    # optional, server default
+drop_array :elevation, if_exists: true
+```
+
+A dim also takes its type and bounds as a String, such as
+`"FLOAT64 [0.0..1.0]"`. The schema dumper writes an array as
+`create_array`. DESCRIBE does not report the cell order, tile order,
+GEOREF or `WITH` options, so a schema load uses the server defaults for
+those.
+
 ### Engine-specific WITH options
 
 Pass `engine_options:` to thread arbitrary settings into the `WITH (...)`
@@ -492,7 +512,7 @@ end
       AR's concurrent-migration guard doesn't trip — pair returns `true`
 - [x] `Nodedb::SchemaDumper` emits engine-aware DDL into `db/schema.rb` —
       keeps explicit PRIMARY KEY columns and the `bitemporal: true` flag,
-      skips internal collections, skips ND arrays with a comment line,
+      skips internal collections, writes ND arrays as `create_array`,
       honors `ActiveRecord::SchemaDumper.ignore_tables`
 - [x] Type casters: `attribute :col, :vector` / `:json` / `:geometry`
 - [x] Quoting hooks: `Array<Numeric>` → VECTOR literal, `Hash` → JSON literal
