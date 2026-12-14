@@ -3,7 +3,7 @@
 > ## ⚠️ ALPHA — DO NOT USE IN PRODUCTION
 >
 > Version: **`0.1.0.alpha.20`**. Requires NodeDB **0.7.0-dev**, upstream
-> `main` at `05905cb68` or newer, and
+> `main` at `cab3268e4` or newer, and
 > `nodedb-ruby >= 0.1.0.alpha.13`.
 >
 > This adapter is **experimental and unaudited**. It has **never been used or
@@ -43,10 +43,10 @@ handling and SQL building.
 | Migration DSL     | Working — `create_collection` (with `bitemporal:` flag on v0.3.0+), `create_vector_index`, `drop_collection` |
 | Model concerns    | Vector, Graph (with `graph_stats` on v0.3.0+), Timeseries, Spatial, KV, FTS |
 | Ops surface       | `show_stats` / `show_metrics` / `show_memory` / `show_roles` / `show_tenant` / `show_tenants` / `set_tenant` (v0.3.0+) |
-| Test suite        | 231 examples against live NodeDB on `05905cb68` |
+| Test suite        | 231 examples against live NodeDB on `cab3268e4` |
 | Rails versions    | 8.1, checked on 8.1.3 |
 | Ruby versions     | 4.0+ (developed on 4.0.1) |
-| NodeDB versions   | **0.7.0-dev**, `main` at `05905cb68` or newer (latest retest 2026-12-14) |
+| NodeDB versions   | **0.7.0-dev**, `main` at `cab3268e4` or newer (latest retest 2026-12-14) |
 | Sample app        | [mkhairi/nodedb-on-rails](https://github.com/mkhairi/nodedb-on-rails) (Rails 8.1, full CRUD demo across every NodeDB engine + ops dashboard + personalized PageRank + bitemporal AuditLog) |
 
 ## Installation
@@ -473,13 +473,15 @@ end
 
 - Ruby 4.0+
 - Rails 8.1 (checked on 8.1.3). 8.2 is not supported yet.
-- **NodeDB 0.7.0-dev**, upstream `main` at `05905cb68` or newer, pgwire
+- **NodeDB 0.7.0-dev**, upstream `main` at `cab3268e4` or newer, pgwire
   on port 6432 (and 6433 for the native transport). Builds up to
   `7d4db168f` have no `current_database()`, so `rails db:migrate` fails
   on them. On builds before `0a23cba1a`, prepared statements return
   stale or missing columns, with no error. On builds before
   `05905cb68`, a multi-row KV write gives every row one `ttl`, so a
-  row can expire early.
+  row can expire early. On builds before `cab3268e4`, native `versions`
+  and `history` on a `document_strict` collection lose the `_ts_*`
+  columns.
   - A pre-0.4 data directory makes the daemon panic at boot — start
     with a fresh one.
   - There is no `fts` engine — use `create_fts`.
@@ -552,7 +554,7 @@ Moved to [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md) — NodeDB-side
 quirks grouped by user impact (adapter-compensated, requires awareness).
 Per-bug reproductions and workaround history
 live in the [issue tracker](https://github.com/mkhairi/activerecord-nodedb-adapter/issues?q=%22%5Bupstream%3ANodeDB%5D%22).
-Last retested 2026-12-14 against upstream `05905cb68`.
+Last retested 2026-12-14 against upstream `cab3268e4`.
 
 ## License
 

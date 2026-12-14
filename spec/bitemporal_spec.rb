@@ -123,23 +123,23 @@ RSpec.describe NodeDB::Bitemporal, :integration do
     include_examples "bitemporal reads"
   end
 
-  # BUG-094 (#261): on 05905cb68 a native `SELECT * ... AS OF SYSTEM TIME
-  # NULL` on a document_strict collection drops the _ts_* names. These
-  # examples check the adapter's named-list workaround over native.
+  # Over native, `SELECT * ... AS OF SYSTEM TIME NULL` names the _ts_*
+  # columns on a document_strict collection from upstream cab3268e4.
+  # Older builds drop them.
   context "over native" do
     before(:all) do
       native_up = begin
-        Socket.tcp("localhost", 6433, connect_timeout: 1) { true }
+        Socket.tcp("localhost", NodedbHelper::NATIVE_PORT, connect_timeout: 1) { true }
       rescue
         false
       end
-      skip "NodeDB native port 6433 unreachable" unless native_up
+      skip "NodeDB native port #{NodedbHelper::NATIVE_PORT} unreachable" unless native_up
 
       ActiveRecord::Base.establish_connection(
         adapter: "nodedb",
         transport: "native",
         host: "localhost",
-        port: 6433,
+        port: NodedbHelper::NATIVE_PORT,
         database: NodedbHelper::NODEDB_DATABASE,
         username: "nodedb",
         password: NodedbHelper::SUPERUSER_PASSWORD

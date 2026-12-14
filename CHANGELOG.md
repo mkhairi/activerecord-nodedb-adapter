@@ -10,6 +10,16 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Changed
+
+- Requires NodeDB upstream `main` at `cab3268e4` or newer. `versions` and
+  `history` read with `SELECT *` again on every collection. On older
+  builds, a native read of a `document_strict` collection drops
+  `_ts_system`, `_ts_valid_from` and `_ts_valid_until`.
+- The vector docs give the new error for a schemaless collection with no
+  vector index: `vector index on '<collection>' (<column>) does not
+  exist`. A collection created again under a dropped name raises it too.
+
 ## [0.1.0.alpha.20] — 2026-12-14
 
 Tracks NodeDB upstream 0.7.0-dev at `05905cb68`. Requires NodeDB

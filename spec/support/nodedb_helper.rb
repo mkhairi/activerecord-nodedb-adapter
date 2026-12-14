@@ -3,11 +3,14 @@ require "active_record"
 require "activerecord-nodedb-adapter"
 
 module NodedbHelper
-  SUPERUSER_PASSWORD = begin
+  # NODEDB_PASSWORD and NODEDB_NATIVE_PORT point the suite at another
+  # daemon. The defaults read the local superuser file and port 6433.
+  SUPERUSER_PASSWORD = ENV.fetch("NODEDB_PASSWORD") do
     File.read(File.expand_path("~/.local/share/nodedb/.superuser_password")).strip
   rescue
     nil
   end
+  NATIVE_PORT = Integer(ENV.fetch("NODEDB_NATIVE_PORT", "6433"))
   # The bootstrapped database is named `default`. Both transports reject
   # an unknown database name, so the specs use the real name. Every spec already isolates itself with a
   # random-suffixed collection it drops afterwards, so a dedicated test
