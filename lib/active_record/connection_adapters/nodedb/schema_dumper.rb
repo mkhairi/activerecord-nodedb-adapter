@@ -78,6 +78,7 @@ module ActiveRecord
           if user_columns.any?
             stream.puts " do |t|"
             user_columns.each do |field, type|
+              type = serial_type(name, field, type)
               stream.puts %(    t.column #{field.to_sym.inspect}, #{type.inspect})
             end
             stream.puts "  end"
@@ -124,6 +125,17 @@ module ActiveRecord
           false
         end
 
+        SERIAL_TYPES = {"BIGINT" => "bigserial", "INT" => "serial"}.freeze
+
+        # DESCRIBE types a serial column by the sequence the server made
+        # for it: `BIGINT DEFAULT nextval('<table>_<column>_seq')`. A reload
+        # into a database without that sequence fails, so dump the column
+        # as `bigserial` or `serial` again. The server then makes the sequence.
+        def serial_type(table, field, type)
+          seq = Regexp.escape("#{table}_#{field}_seq")
+          type.sub(/\A(BIGINT|INT) DEFAULT nextval\('#{seq}'\)/) { SERIAL_TYPES.fetch($1) }
+        end
+
         def detect_engine(rows)
           storage = rows.find { |r| r["field"] == "__storage" }&.fetch("type")
           # Schemaless is the default, so a reload needs no engine clause.
@@ -139,7 +151,8 @@ module ActiveRecord
           #  - the synthetic `document JSON` row of a schemaless collection
           #
           # Keep the explicit `id ... PRIMARY KEY` row (typed "TEXT PRIMARY
-          # KEY" by DESCRIBE): dropping it dumps a collection whose reload
+          # KEY" by DESCRIBE, or "... primary key" for a `create_table`
+          # table, so match either case): dropping it dumps a collection whose reload
           # gets only the synthetic id, and every INSERT naming `id` then
           # fails with "unknown field 'id' not present in strict schema".
           seen_internal_id = false
@@ -150,7 +163,7 @@ module ActiveRecord
             next if field.start_with?("__")
             next if schemaless && field == "document" && type == "JSON"
             if field == "id" && !seen_internal_id && row["nullable"] == "false" &&
-                !type.include?("PRIMARY KEY")
+                !type.match?(/PRIMARY\s+KEY/i)
               seen_internal_id = true
               next
             end

@@ -104,6 +104,29 @@ RSpec.describe "SchemaDumper vs tenant-homed collections", :integration do
     conn.drop_collection(synthetic, if_exists: true)
   end
 
+  it "dumps a create_table serial id as serial, and a reload from the dump numbers rows" do
+    big = "kept_dump_#{SecureRandom.hex(4)}"
+    int = "kept_dump_#{SecureRandom.hex(4)}"
+    conn.create_table(big) { |t| t.string :name }
+    conn.create_table(int, id: :serial) { |t| t.string :name }
+
+    stream = StringIO.new
+    conn.create_schema_dumper({}).dump(stream)
+    blocks = [big, int].map { |n| stream.string[/  create_document_strict "#{n}".*?^  end/m] }
+
+    expect(blocks[0]).to include(%(t.column :id, "bigserial primary key"))
+    expect(blocks[1]).to include(%(t.column :id, "serial NOT NULL PRIMARY KEY"))
+    [big, int].zip(blocks).each do |name, block|
+      conn.drop_table(name)
+      conn.instance_eval(block)
+      2.times { |i| conn.execute(%(INSERT INTO #{name} ("name") VALUES ('n#{i}'))) }
+      expect(conn.select_rows("SELECT id FROM #{name}").flatten.sort).to eq([1, 2])
+    end
+  ensure
+    conn.drop_collection(big, if_exists: true)
+    conn.drop_collection(int, if_exists: true)
+  end
+
   it "omits the synthetic document column and engine of a schemaless collection" do
     bare = "bare_dump_#{SecureRandom.hex(4)}"
     conn.execute("CREATE COLLECTION #{bare}")

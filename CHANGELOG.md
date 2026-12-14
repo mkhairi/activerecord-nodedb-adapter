@@ -10,6 +10,15 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Fixed
+
+- The schema dump keeps the `id` of a `create_table` table (#270). DESCRIBE
+  types that key `BIGINT DEFAULT nextval('<table>_id_seq') primary key`, in
+  lower case, and the dumper took it for the internal id and left it out. A
+  reload then made a collection with no `id`, and `create!` failed. The dump
+  now writes the key as `bigserial` (or `serial`) again, so a reload makes
+  the sequence and numbers new rows.
+
 ## [0.1.0.alpha.22] — 2026-12-14
 
 Tracks NodeDB upstream 0.7.0-dev at `cab3268e4`. Requires NodeDB
