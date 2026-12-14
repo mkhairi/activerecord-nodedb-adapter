@@ -42,7 +42,7 @@ RSpec.describe "create_table without engine:" do
   end
 
   def native_up?
-    Socket.tcp("localhost", 6433, connect_timeout: 1) { true }
+    Socket.tcp("localhost", NodedbHelper::NATIVE_PORT, connect_timeout: 1) { true }
   rescue
     false
   end
@@ -60,12 +60,12 @@ RSpec.describe "create_table without engine:" do
       before do
         next unless transport == :native
 
-        skip "NodeDB native port 6433 unreachable" unless native_up?
+        skip "NodeDB native port #{NodedbHelper::NATIVE_PORT} unreachable" unless native_up?
         ActiveRecord::Base.establish_connection(
           adapter: "nodedb",
           transport: "native",
           host: "localhost",
-          port: 6433,
+          port: NodedbHelper::NATIVE_PORT,
           database: NodedbHelper::NODEDB_DATABASE,
           username: "nodedb",
           password: NodedbHelper::SUPERUSER_PASSWORD

@@ -2,7 +2,7 @@
 
 > ## ⚠️ ALPHA — DO NOT USE IN PRODUCTION
 >
-> Version: **`0.1.0.alpha.20`**. Requires NodeDB **0.7.0-dev**, upstream
+> Version: **`0.1.0.alpha.21`**. Requires NodeDB **0.7.0-dev**, upstream
 > `main` at `cab3268e4` or newer, and
 > `nodedb-ruby >= 0.1.0.alpha.13`.
 >
@@ -43,7 +43,7 @@ handling and SQL building.
 | Migration DSL     | Working — `create_collection` (with `bitemporal:` flag on v0.3.0+), `create_vector_index`, `drop_collection` |
 | Model concerns    | Vector, Graph (with `graph_stats` on v0.3.0+), Timeseries, Spatial, KV, FTS |
 | Ops surface       | `show_stats` / `show_metrics` / `show_memory` / `show_roles` / `show_tenant` / `show_tenants` / `set_tenant` (v0.3.0+) |
-| Test suite        | 231 examples against live NodeDB on `cab3268e4` |
+| Test suite        | 236 examples against live NodeDB on `cab3268e4` |
 | Rails versions    | 8.1, checked on 8.1.3 |
 | Ruby versions     | 4.0+ (developed on 4.0.1) |
 | NodeDB versions   | **0.7.0-dev**, `main` at `cab3268e4` or newer (latest retest 2026-12-14) |

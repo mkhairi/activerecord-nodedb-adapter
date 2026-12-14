@@ -80,3 +80,8 @@ You write idiomatic AR; the adapter swallows the workaround:
   `UPDATE ... FROM` source. Scope the update through a subquery instead:
   `where(id: relation.select(:id)).update_all(...)`. `joins(...).delete_all`
   works.
+- **`create_vector_index` on a missing collection succeeds** — NodeDB
+  registers the index without the collection, and a collection created
+  later under that name does not use it. `search_vector` then raises
+  `vector index on '<collection>' (<column>) does not exist`. Create the
+  collection first, and check the `on:` name.
