@@ -20,13 +20,11 @@ end
 
 A schemaless collection needs a vector index before `search_vector`
 runs. With no index, `search_vector` raises
-`ActiveRecord::StatementInvalid` with `not found`. With `filter:` it
-raises no error and returns rows with a `nil` `distance`. A collection
-created again under a dropped name returns `[]` when the dropped one
-had a vector index. An index created after the rows exist covers those
-rows. A `document_strict` collection with a declared `VECTOR(n)` column
-needs no index (checked in psql).
-See [Known issues](KNOWN_ISSUES.md).
+`ActiveRecord::StatementInvalid` with `vector index on '<collection>'
+(<column>) does not exist`. With `filter:` it raises no error and
+returns rows with a `nil` `distance`. An index created after the rows
+exist covers those rows. A `document_strict` collection with a declared
+`VECTOR(n)` column needs no index (checked in psql).
 
 ## Writing vectors
 

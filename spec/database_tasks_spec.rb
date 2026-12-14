@@ -7,7 +7,7 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::DatabaseTasks do
   def config_for(name, transport:)
     uri = URI.parse(NodedbHelper::NODEDB_URL)
     hash = {adapter: "nodedb", host: uri.host, database: name, username: uri.user, password: uri.password}
-    hash.merge!((transport == :native) ? {transport: "native", port: 6433} : {port: uri.port || 6432})
+    hash.merge!((transport == :native) ? {transport: "native", port: NodedbHelper::NATIVE_PORT} : {port: uri.port || 6432})
     ActiveRecord::DatabaseConfigurations::HashConfig.new("test", "primary", hash)
   end
 
@@ -22,7 +22,7 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::DatabaseTasks do
   end
 
   def native_up?
-    Socket.tcp("localhost", 6433, connect_timeout: 1) { true }
+    Socket.tcp("localhost", NodedbHelper::NATIVE_PORT, connect_timeout: 1) { true }
   rescue
     false
   end
@@ -32,7 +32,7 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::DatabaseTasks do
       let(:name) { "ar_tasks_#{transport}_#{SecureRandom.hex(4)}" }
       let(:db_config) { config_for(name, transport: transport) }
 
-      before { skip "NodeDB native port 6433 unreachable" if transport == :native && !native_up? }
+      before { skip "NodeDB native port #{NodedbHelper::NATIVE_PORT} unreachable" if transport == :native && !native_up? }
 
       after do
         NodedbHelper.connect!

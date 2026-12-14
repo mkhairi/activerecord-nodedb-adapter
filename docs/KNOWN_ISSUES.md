@@ -9,11 +9,9 @@ comments). This list tracks the **latest upstream
 only** — resolved issues are pruned (git history and the CHANGELOG
 keep the record).
 
-Last retested: **2026-12-10** (nodedb 0.7.0-dev). Upstream `main` at
-`05905cb68` fixes BUG-086, BUG-090, BUG-091 and BUG-093, so their notes
-are pruned. BUG-092 is partly fixed there, and the vector index entry
-covers the rest. The native `AS OF SYSTEM TIME NULL` gap was found on
-`05905cb68`. The
+Last retested: **2026-12-14** (nodedb 0.7.0-dev). Upstream `main` at
+`cab3268e4` fixes BUG-092 and BUG-094, so their notes are pruned.
+`05905cb68` fixed BUG-086, BUG-090, BUG-091 and BUG-093. The
 `joins(...).update_all` entry was retested on `0a23cba1a`. The
 `RETURNING` transaction entry was found there on 2026-12-09. The other
 entries were retested against `fb077ae98`. Everything tracked before
@@ -76,24 +74,9 @@ You write idiomatic AR; the adapter swallows the workaround:
   `[<microseconds>]` and a geometry as its SRID (`4326`), with no
   coordinates. pgwire returns a `Time` and GeoJSON. Native connections
   also run without prepared statements, because the shim has no
-  `prepare`. On `05905cb68`, a native `SELECT * ... AS OF SYSTEM TIME
-  NULL` on a `document_strict` collection names only the declared
-  columns, so a raw read loses the `_ts_*` values. `versions` and
-  `history` name their columns and keep them. Native decoding is on
-  hold until an official client ships.
+  `prepare`. Native decoding is on hold until an official client ships.
 - **`joins(...).update_all` raises** — on AR 8.1 it emits
   `UPDATE ... FROM ... JOIN`, and NodeDB rejects a `JOIN` in an
   `UPDATE ... FROM` source. Scope the update through a subquery instead:
   `where(id: relation.select(:id)).update_all(...)`. `joins(...).delete_all`
   works.
-- **Vector search on a schemaless collection needs a vector index** —
-  with no index, `search_vector` raises `ActiveRecord::StatementInvalid`
-  with `not found`. The message does not name the missing index. Create
-  the index with `create_vector_index`. Two cases raise no error:
-  - With `filter:`, it returns the rows in squared L2 order. `distance`
-    and `surrogate` are `nil`.
-  - A collection created again under a dropped name returns `[]`. That
-    happens when the dropped collection had a vector index.
-
-  A `document_strict` collection with a declared `VECTOR(n)` column
-  needs no index (checked in psql).
