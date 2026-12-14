@@ -10,6 +10,15 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Changed
+
+- Requires `nodedb-ruby >= 0.1.0.alpha.15`. On older releases:
+  - `Model.create!` fails on a `t.timestamps` table, and a bigserial `id`
+    reflects as text.
+  - A native read returns a timestamp as `[<microseconds>]` and reads a
+    `t.decimal` value as `0.0`.
+  - alpha.13 also returns a native geometry as its SRID (`4326`).
+
 ## [0.1.0.alpha.21] — 2026-12-14
 
 Tracks NodeDB upstream 0.7.0-dev at `cab3268e4`. Requires NodeDB
