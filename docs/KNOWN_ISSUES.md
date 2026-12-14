@@ -70,11 +70,8 @@ You write idiomatic AR; the adapter swallows the workaround:
     which rows `insert_all` skipped.
   - A raw `connection.insert` that sets the key returns `nil`.
   - A `returning:` list other than the primary key raises.
-- **Native transport decode gaps** — a timestamp arrives as
-  `[<microseconds>]` and a geometry as its SRID (`4326`), with no
-  coordinates. pgwire returns a `Time` and GeoJSON. Native connections
-  also run without prepared statements, because the shim has no
-  `prepare`. Native decoding is on hold until an official client ships.
+- **Native connections run without prepared statements** — the native
+  shim has no `prepare`.
 - **`joins(...).update_all` raises** — on AR 8.1 it emits
   `UPDATE ... FROM ... JOIN`, and NodeDB rejects a `JOIN` in an
   `UPDATE ... FROM` source. Scope the update through a subquery instead:

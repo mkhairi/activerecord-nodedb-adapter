@@ -47,12 +47,6 @@ RSpec.describe "create_table without engine:" do
     false
   end
 
-  # pgwire returns a timestamp as ISO 8601 text. The native shim passes
-  # it through raw, as [microseconds since the epoch].
-  def stored_time(value)
-    value.is_a?(Array) ? Time.at(0, value.first, :usec).utc : Time.iso8601(value)
-  end
-
   %i[pg native].each do |transport|
     context "over #{transport}", :integration do
       let(:name) { "test_adapter_ct_#{SecureRandom.hex(4)}" }
@@ -75,21 +69,23 @@ RSpec.describe "create_table without engine:" do
       # Restore the shared pgwire connection for the rest of the suite.
       after { NodedbHelper.connect! if transport == :native }
 
-      # The row goes in through raw SQL. Model reflection reads DESCRIBE's
-      # `timestamp NOT NULL` as text, so a model write sends Time#to_s.
-      it "creates the table, and a row round-trips" do
+      it "creates the table, and a model row round-trips" do
         conn.create_table(name) do |t|
           t.string :title
           t.string :code, limit: 20
           t.timestamps
         end
-        at = conn.quote("2026-12-14 10:00:00.123456")
-        conn.execute("INSERT INTO #{name} (title, code, created_at, updated_at) VALUES ('hello', 'c1', #{at}, #{at})")
+        model = Class.new(ActiveRecord::Base)
+        model.table_name = name
+        stub_const("CreateTableThing", model)
+        at = Time.utc(2026, 12, 14, 10, 0, 0, 123456)
 
-        row = conn.select_one("SELECT id, title, code, created_at FROM #{name}")
-        expect(row.slice("title", "code")).to eq("title" => "hello", "code" => "c1")
-        expect(row["id"]).to be_a(Integer)
-        expect(stored_time(row["created_at"])).to eq(Time.utc(2026, 12, 14, 10, 0, 0, 123456))
+        id = model.create!(title: "hello", code: "c1", created_at: at, updated_at: at).id
+        read = model.find(id)
+
+        expect(id).to be_a(Integer)
+        expect(read.attributes.slice("title", "code")).to eq("title" => "hello", "code" => "c1")
+        expect(read.created_at).to eq(at)
       ensure
         conn.drop_collection(name, if_exists: true)
       end
