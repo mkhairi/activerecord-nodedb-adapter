@@ -20,6 +20,15 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   vector index: `vector index on '<collection>' (<column>) does not
   exist`. A collection created again under a dropped name raises it too.
 
+### Fixed
+
+- `create_table` without `engine:` runs. AR's stock DDL spelled `t.string`
+  as `character varying` and `t.timestamps` as `timestamp(6)`, and NodeDB
+  rejects both. The adapter now writes `varchar` (`varchar(n)` with
+  `limit:`) and a timestamp type with no precision suffix. NodeDB keeps
+  microseconds without it. The same spellings apply in `create_collection`,
+  the engine helpers and `add_column`.
+
 ## [0.1.0.alpha.20] — 2026-12-14
 
 Tracks NodeDB upstream 0.7.0-dev at `05905cb68`. Requires NodeDB

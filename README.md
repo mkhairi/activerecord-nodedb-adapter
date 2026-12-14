@@ -387,8 +387,8 @@ end
 `t.vector` requires `dim:`. Both are shorthand for the raw-SQL column
 form (`t.column :embedding, "VECTOR(384)"`), which keeps working.
 
-Notes: AR's `t.datetime` emits `TIMESTAMP(6)`, which NodeDB rejects —
-use `t.column :at, "TIMESTAMP"` for timestamp columns. Integer
+Notes: `t.string` emits `varchar` and `t.datetime` emits `timestamp`
+with no precision suffix, the spellings NodeDB accepts. Integer
 `SERIAL` primary keys don't exist (no sequences); use text/UUID keys
 with a `before_create { self.id ||= SecureRandom.uuid }`.
 
