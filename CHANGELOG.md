@@ -10,6 +10,16 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Fixed
+
+- The schema dump keeps the `id` of a `create_table` table (#270). Rails
+  writes that key as `bigserial primary key`, in lower case. DESCRIBE types
+  it `BIGINT DEFAULT nextval('<table>_id_seq') primary key`. The dumper
+  matched `PRIMARY KEY` in upper case only and left the key out. A reload
+  from that dump makes a collection with no `id`. `create!` then fails. The
+  dump now writes a serial column as `bigserial` or `serial` again. A
+  reload then makes the sequence and numbers new rows.
+
 ## [0.1.0.alpha.22] — 2026-12-14
 
 Tracks NodeDB upstream 0.7.0-dev at `cab3268e4`. Requires NodeDB

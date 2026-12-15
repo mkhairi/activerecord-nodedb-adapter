@@ -78,6 +78,7 @@ module ActiveRecord
           if user_columns.any?
             stream.puts " do |t|"
             user_columns.each do |field, type|
+              type = serial_type(name, field, type)
               stream.puts %(    t.column #{field.to_sym.inspect}, #{type.inspect})
             end
             stream.puts "  end"
@@ -124,6 +125,20 @@ module ActiveRecord
           false
         end
 
+        SERIAL_TYPES = {"BIGINT" => "bigserial", "INT" => "serial"}.freeze
+
+        # DESCRIBE types a serial column by the sequence the server made
+        # for it: `BIGINT DEFAULT nextval('<table>_<column>_seq')`. A reload
+        # into a database without that sequence makes the collection. Every
+        # INSERT then fails. Dump the column as `bigserial` or `serial` again.
+        # The server then makes the sequence. Only the end of the type or a
+        # constraint can follow the default: an expression stays as typed.
+        def serial_type(table, field, type)
+          seq = Regexp.escape("#{table}_#{field}_seq")
+          tail = /(?=\z|\s+(?i:NOT\s+NULL|NULL|PRIMARY\s+KEY)\b)/
+          type.sub(/\A(BIGINT|INT) DEFAULT nextval\('#{seq}'\)#{tail}/) { SERIAL_TYPES.fetch($1) }
+        end
+
         def detect_engine(rows)
           storage = rows.find { |r| r["field"] == "__storage" }&.fetch("type")
           # Schemaless is the default, so a reload needs no engine clause.
@@ -138,10 +153,12 @@ module ActiveRecord
           #  - any `__*` markers (__storage, __collection_type, __kv_key)
           #  - the synthetic `document JSON` row of a schemaless collection
           #
-          # Keep the explicit `id ... PRIMARY KEY` row (typed "TEXT PRIMARY
-          # KEY" by DESCRIBE): dropping it dumps a collection whose reload
-          # gets only the synthetic id, and every INSERT naming `id` then
-          # fails with "unknown field 'id' not present in strict schema".
+          # Keep the explicit `id ... PRIMARY KEY` row. DESCRIBE spells the
+          # phrase as the DDL did: "TEXT PRIMARY KEY", or "... primary key"
+          # for the default `create_table` key. Match either case. Dropping
+          # the row dumps a collection whose reload gets only the synthetic
+          # id, and every INSERT naming `id` then fails with "unknown field
+          # 'id' not present in strict schema".
           seen_internal_id = false
           schemaless = rows.any? { |r| r["field"] == "__storage" && r["type"] == "document_schemaless" }
           rows.filter_map do |row|
@@ -150,7 +167,7 @@ module ActiveRecord
             next if field.start_with?("__")
             next if schemaless && field == "document" && type == "JSON"
             if field == "id" && !seen_internal_id && row["nullable"] == "false" &&
-                !type.include?("PRIMARY KEY")
+                !type.match?(/PRIMARY\s+KEY/i)
               seen_internal_id = true
               next
             end
