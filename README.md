@@ -554,7 +554,7 @@ Moved to [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md) — NodeDB-side
 quirks grouped by user impact (adapter-compensated, requires awareness).
 Per-bug reproductions and workaround history
 live in the [issue tracker](https://github.com/mkhairi/activerecord-nodedb-adapter/issues?q=%22%5Bupstream%3ANodeDB%5D%22).
-Last retested 2026-12-14 against upstream `cab3268e4`.
+Last retested 2026-12-15 against upstream `7e636b3ff`.
 
 ## License
 

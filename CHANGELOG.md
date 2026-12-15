@@ -10,6 +10,12 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Changed
+
+- `docs/KNOWN_ISSUES.md` drops the `create_vector_index` entry (#272).
+  NodeDB `7e636b3ff` rejects a vector index on a missing collection with
+  `42P01`, so a misspelled `on:` fails the migration.
+
 ### Fixed
 
 - The schema dump keeps a declared `id` that is NOT NULL but not the key

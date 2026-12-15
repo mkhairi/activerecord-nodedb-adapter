@@ -9,10 +9,10 @@ comments). This list tracks the **latest upstream
 only** — resolved issues are pruned (git history and the CHANGELOG
 keep the record).
 
-Last retested: **2026-12-14** (nodedb 0.7.0-dev). Upstream `main` at
-`cab3268e4` fixes BUG-092 and BUG-094, so their notes are pruned.
-`05905cb68` fixed BUG-086, BUG-090, BUG-091 and BUG-093. The
-`joins(...).update_all` entry was retested on `0a23cba1a`. The
+Last retested: **2026-12-15** (nodedb 0.7.1). Upstream `main` at
+`7e636b3ff` fixes BUG-095, so its note is pruned. `cab3268e4` fixed
+BUG-092 and BUG-094. `05905cb68` fixed BUG-086, BUG-090, BUG-091 and
+BUG-093. The `joins(...).update_all` entry was retested on `0a23cba1a`. The
 `RETURNING` transaction entry was found there on 2026-12-09. The other
 entries were retested against `fb077ae98`. Everything tracked before
 `fb077ae98` is fixed and pruned except the entries below.
@@ -77,8 +77,3 @@ You write idiomatic AR; the adapter swallows the workaround:
   `UPDATE ... FROM` source. Scope the update through a subquery instead:
   `where(id: relation.select(:id)).update_all(...)`. `joins(...).delete_all`
   works.
-- **`create_vector_index` on a missing collection succeeds** — NodeDB
-  registers the index without the collection, and a collection created
-  later under that name does not use it. `search_vector` then raises
-  `vector index on '<collection>' (<column>) does not exist`. Create the
-  collection first, and check the `on:` name.
