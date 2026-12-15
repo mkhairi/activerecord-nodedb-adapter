@@ -153,24 +153,25 @@ module ActiveRecord
           #  - any `__*` markers (__storage, __collection_type, __kv_key)
           #  - the synthetic `document JSON` row of a schemaless collection
           #
-          # Keep every declared `id` row. DESCRIBE types the synthetic row
-          # exactly `TEXT`, and adds it only when no `id` is declared. A
-          # declared `id` keeps its DDL text: "TEXT PRIMARY KEY", "... primary
-          # key" for the default `create_table` key, "INT NOT NULL" for a
-          # non-key column. Dropping it dumps a collection whose reload has
-          # no `id`, and every INSERT naming `id` then fails with "unknown
-          # field 'id' not present in strict schema".
-          seen_internal_id = false
+          # Keep a declared `id` row. DESCRIBE types the synthetic row
+          # exactly `TEXT`, NOT NULL. It adds that row only when no `id` is
+          # declared. A declared `id` keeps its DDL text until ALTER COLUMN
+          # TYPE replaces it: "TEXT PRIMARY KEY", "... primary key" for the
+          # default `create_table` key, "INT NOT NULL" for a non-key column.
+          # Dropping it dumps a collection whose reload has no `id`. Every
+          # INSERT naming `id` then fails with "unknown field 'id' not
+          # present in strict schema".
+          #
+          # Strict, KV and timeseries collections get no synthetic id, so
+          # their `id` row is always declared, even when it reads `TEXT`.
+          declared_only = rows.any? { |r| r["field"] == "__storage" && %w[document_strict kv timeseries].include?(r["type"]) }
           schemaless = rows.any? { |r| r["field"] == "__storage" && r["type"] == "document_schemaless" }
           rows.filter_map do |row|
             field = row["field"].to_s
             type = row["type"].to_s
             next if field.start_with?("__")
             next if schemaless && field == "document" && type == "JSON"
-            if field == "id" && !seen_internal_id && row["nullable"] == "false" && type == "TEXT"
-              seen_internal_id = true
-              next
-            end
+            next if field == "id" && !declared_only && row["nullable"] == "false" && type == "TEXT"
             [field, type]
           end
         end
