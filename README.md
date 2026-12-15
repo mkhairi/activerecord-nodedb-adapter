@@ -43,10 +43,10 @@ handling and SQL building.
 | Migration DSL     | Working — `create_collection` (with `bitemporal:` flag on v0.3.0+), `create_vector_index`, `drop_collection` |
 | Model concerns    | Vector, Graph (with `graph_stats` on v0.3.0+), Timeseries, Spatial, KV, FTS |
 | Ops surface       | `show_stats` / `show_metrics` / `show_memory` / `show_roles` / `show_tenant` / `show_tenants` / `set_tenant` (v0.3.0+) |
-| Test suite        | 236 examples against live NodeDB on `cab3268e4` |
+| Test suite        | 237 examples against live NodeDB on `7e636b3ff` |
 | Rails versions    | 8.1, checked on 8.1.3 |
 | Ruby versions     | 4.0+ (developed on 4.0.1) |
-| NodeDB versions   | **0.7.0-dev**, `main` at `cab3268e4` or newer (latest retest 2026-12-14) |
+| NodeDB versions   | **0.7.0-dev**, `main` at `cab3268e4` or newer (latest retest 2026-12-15 on `7e636b3ff`) |
 | Sample app        | [mkhairi/nodedb-on-rails](https://github.com/mkhairi/nodedb-on-rails) (Rails 8.1, full CRUD demo across every NodeDB engine + ops dashboard + personalized PageRank + bitemporal AuditLog) |
 
 ## Installation
