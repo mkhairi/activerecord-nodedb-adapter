@@ -12,6 +12,14 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ### Fixed
 
+- The schema dump keeps a declared `id` that is NOT NULL but not the key
+  (#277), such as `id INT NOT NULL` beside `code TEXT PRIMARY KEY`. The
+  dumper drops an `id` row only when DESCRIBE types it exactly `TEXT`, NOT
+  NULL, as the server types its own. It never drops one on a strict, KV or
+  timeseries collection, which get no server-made `id`. A keyless columnar,
+  spatial or schemaless collection that declares `id` with another type,
+  such as `id INT`, now keeps it in the dump too.
+
 - The schema dump keeps the `id` of a `create_table` table (#270). Rails
   writes that key as `bigserial primary key`, in lower case. DESCRIBE types
   it `BIGINT DEFAULT nextval('<table>_id_seq') primary key`. The dumper
