@@ -57,10 +57,10 @@ Article.search_vector(:embedding, query_embedding, limit: 5, filter: "published 
 ```
 
 `search_vector` returns an Array of `{ "id", "surrogate", "distance" }`
-hashes. NodeDB's `SEARCH ... USING VECTOR()` returns the document id and
-the internal surrogate id plus the distance — it does **not** project
-other document fields, and `SEARCH` cannot be wrapped in a subquery.
-Look up content with a follow-up query when needed.
+hashes: the document id, the internal surrogate id and the distance. On a
+schemaless collection, NodeDB's `SEARCH ... USING VECTOR()` result also
+carries the document's other fields. The hashes leave them out. Look up
+content with a follow-up query when needed.
 
 The `SEARCH` parser rejects a quoted collection name (a quoted column
 is accepted since upstream `7bd4d24b6`), so the concern emits bare

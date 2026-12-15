@@ -15,6 +15,9 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 - `docs/KNOWN_ISSUES.md` drops the `create_vector_index` entry (#272).
   NodeDB `7e636b3ff` rejects a vector index on a missing collection with
   `42P01`, so a misspelled `on:` fails the migration.
+- The README and `docs/vector.md` drop three stale limits (#271). `SEARCH`
+  returns document fields, which `search_vector` leaves out. `SEARCH` runs in
+  a subquery. `create_table` without `engine:` makes a `bigserial` `id`.
 
 ### Fixed
 
