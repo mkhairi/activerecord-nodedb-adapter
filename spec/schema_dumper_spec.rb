@@ -107,21 +107,37 @@ RSpec.describe "SchemaDumper vs tenant-homed collections", :integration do
   it "dumps a create_table serial id as serial, and a reload from the dump numbers rows" do
     big = "kept_dump_#{SecureRandom.hex(4)}"
     int = "kept_dump_#{SecureRandom.hex(4)}"
-    conn.create_table(big) { |t| t.string :name }
-    conn.create_table(int, id: :serial) { |t| t.string :name }
+    conn.create_table(big) do |t|
+      t.string :name
+      t.column :n, "bigserial"
+      t.timestamps
+    end
+    conn.create_table(int, id: :serial) do |t|
+      t.string :name
+      t.timestamps
+    end
 
+    dumper = conn.create_schema_dumper({})
     stream = StringIO.new
-    conn.create_schema_dumper({}).dump(stream)
+    dumper.dump(stream)
     blocks = [big, int].map { |n| stream.string[/  create_document_strict "#{n}".*?^  end/m] }
 
     expect(blocks[0]).to include(%(t.column :id, "bigserial primary key"))
+    expect(blocks[0]).to include(%(t.column :n, "bigserial"))
     expect(blocks[1]).to include(%(t.column :id, "serial NOT NULL PRIMARY KEY"))
     [big, int].zip(blocks).each do |name, block|
       conn.drop_table(name)
       conn.instance_eval(block)
-      2.times { |i| conn.execute(%(INSERT INTO #{name} ("name") VALUES ('n#{i}'))) }
+      2.times do |i|
+        conn.execute(%(INSERT INTO #{name} ("name", "created_at", "updated_at") ) +
+          %(VALUES ('n#{i}', '2026-12-15 10:00:00', '2026-12-15 10:00:00')))
+      end
       expect(conn.select_rows("SELECT id FROM #{name}").flatten.sort).to eq([1, 2])
     end
+    # Another sequence's name, or an expression after the default, stays as DESCRIBE types it.
+    other = "BIGINT DEFAULT nextval('t_n_seq')"
+    expect(dumper.send(:serial_type, "t", "m", other)).to eq(other)
+    expect(dumper.send(:serial_type, "t", "n", "#{other} + 100")).to eq("#{other} + 100")
   ensure
     conn.drop_collection(big, if_exists: true)
     conn.drop_collection(int, if_exists: true)

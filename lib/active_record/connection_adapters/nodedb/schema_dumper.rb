@@ -129,11 +129,14 @@ module ActiveRecord
 
         # DESCRIBE types a serial column by the sequence the server made
         # for it: `BIGINT DEFAULT nextval('<table>_<column>_seq')`. A reload
-        # into a database without that sequence fails, so dump the column
-        # as `bigserial` or `serial` again. The server then makes the sequence.
+        # into a database without that sequence makes the collection. Every
+        # INSERT then fails. Dump the column as `bigserial` or `serial` again.
+        # The server then makes the sequence. Only the end of the type or a
+        # constraint can follow the default: an expression stays as typed.
         def serial_type(table, field, type)
           seq = Regexp.escape("#{table}_#{field}_seq")
-          type.sub(/\A(BIGINT|INT) DEFAULT nextval\('#{seq}'\)/) { SERIAL_TYPES.fetch($1) }
+          tail = /(?=\z|\s+(?i:NOT\s+NULL|NULL|PRIMARY\s+KEY)\b)/
+          type.sub(/\A(BIGINT|INT) DEFAULT nextval\('#{seq}'\)#{tail}/) { SERIAL_TYPES.fetch($1) }
         end
 
         def detect_engine(rows)
@@ -150,11 +153,12 @@ module ActiveRecord
           #  - any `__*` markers (__storage, __collection_type, __kv_key)
           #  - the synthetic `document JSON` row of a schemaless collection
           #
-          # Keep the explicit `id ... PRIMARY KEY` row (typed "TEXT PRIMARY
-          # KEY" by DESCRIBE, or "... primary key" for a `create_table`
-          # table, so match either case): dropping it dumps a collection whose reload
-          # gets only the synthetic id, and every INSERT naming `id` then
-          # fails with "unknown field 'id' not present in strict schema".
+          # Keep the explicit `id ... PRIMARY KEY` row. DESCRIBE spells the
+          # phrase as the DDL did: "TEXT PRIMARY KEY", or "... primary key"
+          # for the default `create_table` key. Match either case. Dropping
+          # the row dumps a collection whose reload gets only the synthetic
+          # id, and every INSERT naming `id` then fails with "unknown field
+          # 'id' not present in strict schema".
           seen_internal_id = false
           schemaless = rows.any? { |r| r["field"] == "__storage" && r["type"] == "document_schemaless" }
           rows.filter_map do |row|
