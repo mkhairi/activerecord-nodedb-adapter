@@ -12,6 +12,12 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ### Fixed
 
+- The schema dump keeps a declared `id` that is NOT NULL but not the key
+  (#277), such as `id INT NOT NULL` beside `code TEXT PRIMARY KEY`. The
+  dumper took any NOT NULL `id` without `PRIMARY KEY` in its type for the
+  server's own `id` and left it out. It now drops an `id` row only when
+  DESCRIBE types it exactly `TEXT`, as the server types its own.
+
 - The schema dump keeps the `id` of a `create_table` table (#270). Rails
   writes that key as `bigserial primary key`, in lower case. DESCRIBE types
   it `BIGINT DEFAULT nextval('<table>_id_seq') primary key`. The dumper

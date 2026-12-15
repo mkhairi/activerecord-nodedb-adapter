@@ -86,22 +86,34 @@ RSpec.describe "SchemaDumper vs tenant-homed collections", :integration do
     [leaked, app_ignored, kept].each { |name| conn.drop_collection(name, if_exists: true) }
   end
 
-  it "keeps the explicit id PRIMARY KEY column but drops the synthetic id" do
+  it "keeps every declared id column but drops the synthetic id" do
     explicit = "kept_dump_#{SecureRandom.hex(4)}"
     synthetic = "kept_dump_#{SecureRandom.hex(4)}"
     conn.execute("CREATE COLLECTION #{explicit} (id TEXT PRIMARY KEY, name TEXT) WITH (engine='document_strict')")
     conn.execute("CREATE COLLECTION #{synthetic} (name TEXT) WITH (engine='document_strict')")
+    columnar = "kept_dump_#{SecureRandom.hex(4)}"
+    nonkey = "kept_dump_#{SecureRandom.hex(4)}"
+    conn.execute("CREATE COLLECTION #{columnar} (v INT) WITH (engine='columnar')")
+    conn.execute("CREATE COLLECTION #{nonkey} (code TEXT PRIMARY KEY, id INT NOT NULL) WITH (engine='document_strict')")
+    expect(conn.select_rows("DESCRIBE #{columnar}")).to include(["id", "TEXT", "false", true]) # precondition
 
     stream = StringIO.new
     conn.create_schema_dumper({}).dump(stream)
     explicit_block = stream.string[/create_document_strict "#{explicit}".*?end/m]
     synthetic_block = stream.string[/create_document_strict "#{synthetic}".*?end/m]
+    columnar_block = stream.string[/create_columnar "#{columnar}".*?end/m]
+    nonkey_block = stream.string[/create_document_strict "#{nonkey}".*?end/m]
 
     expect(explicit_block).to include(%(t.column :id, "TEXT PRIMARY KEY"))
     expect(synthetic_block).not_to include(":id")
+    expect(columnar_block).to include(%(t.column :v, "INT"))
+    expect(columnar_block).not_to include(":id")
+    expect(nonkey_block).to include(%(t.column :id, "INT NOT NULL"))
   ensure
     conn.drop_collection(explicit, if_exists: true)
     conn.drop_collection(synthetic, if_exists: true)
+    conn.drop_collection(columnar, if_exists: true)
+    conn.drop_collection(nonkey, if_exists: true)
   end
 
   it "dumps a create_table serial id as serial, and a reload from the dump numbers rows" do
