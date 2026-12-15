@@ -131,8 +131,8 @@ Article.search_vector(:embedding, query_embedding, limit: 10)
 
 The result rows expose NodeDB's internal surrogate IDs and the distance
 under the index `metric`. See [`docs/vector.md`](docs/vector.md).
-The `SEARCH ... USING VECTOR()` operator does not project document fields,
-so look up content with a follow-up `find` if needed.
+The rows leave out the document's other fields, so look up content with a
+follow-up `find` if needed.
 
 ### Graph
 
@@ -388,9 +388,12 @@ end
 form (`t.column :embedding, "VECTOR(384)"`), which keeps working.
 
 Notes: `t.string` emits `varchar` and `t.datetime` emits `timestamp`
-with no precision suffix, the spellings NodeDB accepts. Integer
-`SERIAL` primary keys don't exist (no sequences); use text/UUID keys
-with a `before_create { self.id ||= SecureRandom.uuid }`.
+with no precision suffix, the spellings NodeDB accepts.
+
+`create_table` without `engine:` makes `id` a `bigserial` key, which the
+server numbers from a sequence. `create_document_strict` takes the same key
+as `t.column :id, "bigserial primary key"`. For a text or UUID key, set the
+value with a `before_create { self.id ||= SecureRandom.uuid }`.
 
 ## Type casters
 
