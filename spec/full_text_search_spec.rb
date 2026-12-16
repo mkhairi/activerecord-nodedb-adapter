@@ -54,4 +54,9 @@ RSpec.describe NodeDB::FullTextSearch, :integration do
     expect { conn.drop_fulltext_index("never_existed_#{SecureRandom.hex(2)}") }
       .not_to raise_error
   end
+
+  it "rejects engine: :fts, which NodeDB does not have" do
+    expect { conn.create_collection("#{collection_name}_x", engine: :fts) { |t| t.text :body } }
+      .to raise_error(ActiveRecord::StatementInvalid, /unknown engine 'fts'/)
+  end
 end

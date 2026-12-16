@@ -519,14 +519,14 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter do
 
     after { conn.drop_collection(name, if_exists: true) }
 
-    it "dedupes DESCRIBE's duplicate primary-key rows" do
+    it "returns each declared column once, without internals" do
       conn.create_collection(name, engine: :document_strict) do |t|
         t.column :id, "TEXT PRIMARY KEY"
         t.text :label
       end
 
       names = conn.columns(name).map(&:name)
-      expect(names).to eq(%w[id label]) # previously id appeared twice
+      expect(names).to eq(%w[id label])
     end
   end
 end

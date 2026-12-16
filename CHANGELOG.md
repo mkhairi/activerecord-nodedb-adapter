@@ -10,6 +10,12 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Changed
+
+- Requires `nodedb-ruby >= 0.1.0.alpha.17`. `create_collection` with
+  `engine: :fts` fails. Breaking: NodeDB has no `fts` engine. Use
+  `create_fts`.
+
 ## [0.1.0.alpha.23] — 2026-12-16
 
 Tracks NodeDB upstream 0.7.1 at `7e636b3ff`. Requires NodeDB upstream

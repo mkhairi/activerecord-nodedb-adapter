@@ -5,9 +5,8 @@ module ActiveRecord
         # CREATE COLLECTION — NodeDB's analogue to CREATE TABLE.
         # engine: :document (default), :timeseries, :kv, :columnar,
         #         :spatial, :document_strict.
-        # `:fts` is accepted for backward compatibility and maps to
-        # :document_strict (NodeDB removed the standalone fts engine —
-        # use create_fts for a collection + fulltext index).
+        # NodeDB has no `fts` engine: use create_fts for a collection
+        # + fulltext index.
         #
         # `bitemporal: true` adds NodeDB's `bitemporal=true` option to
         # the WITH clause. The collection then tracks valid-time

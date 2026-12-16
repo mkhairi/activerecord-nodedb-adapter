@@ -23,9 +23,6 @@ class Post < ApplicationRecord
 end
 ```
 
-(Legacy `create_collection :posts, engine: :fts` still works — it maps
-to `document_strict`; you must add the fulltext index yourself.)
-
 ## Queries
 
 ```ruby

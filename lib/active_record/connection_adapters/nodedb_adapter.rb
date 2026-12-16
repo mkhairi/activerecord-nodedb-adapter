@@ -500,8 +500,7 @@ module ActiveRecord
         rows = result.map do |row|
           {"field" => row[0].to_s, "type" => row[1].to_s, "nullable" => row[2].to_s}
         end
-        # Schema.normalize dedupes DESCRIBE's duplicate primary-key rows
-        # (previously two `id` columns reached AR) and filters internals.
+        # Schema.normalize filters the internal rows of DESCRIBE.
         NodeDB::Schema.normalize(rows).map do |col|
           sql_type, oid = nodedb_column_type(col)
           [col.name, sql_type, nil, !col.nullable, oid, -1, nil, nil, "", ""]
