@@ -12,6 +12,9 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ### Changed
 
+- Requires `nodedb-ruby >= 0.1.0.alpha.16`. On older releases,
+  `search_vector` with `filter:` returns a `nil` `distance` on a schemaless
+  collection with no vector index.
 - `docs/KNOWN_ISSUES.md` drops the `create_vector_index` entry (#272).
   NodeDB `7e636b3ff` rejects a vector index on a missing collection with
   `42P01`, so a misspelled `on:` fails the migration.
