@@ -124,8 +124,7 @@ RSpec.describe NodeDB::Bitemporal, :integration do
   end
 
   # Over native, `SELECT * ... AS OF SYSTEM TIME NULL` names the _ts_*
-  # columns on a document_strict collection from upstream cab3268e4.
-  # Older builds drop them.
+  # columns on a document_strict collection.
   context "over native" do
     before(:all) do
       native_up = begin

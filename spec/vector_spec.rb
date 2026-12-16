@@ -1,10 +1,10 @@
 require "spec_helper"
 
 RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::Type::Vector do
-  it "casts all three text renderings NodeDB returns" do
+  it "casts both text renderings NodeDB returns" do
     type = described_class.new
 
-    ["[0.5,1.5]", '["0.5","1.5"]', "{0.5,1.5}"].each do |text|
+    ["[0.5,1.5]", "{0.5,1.5}"].each do |text|
       expect(type.cast(text)).to eq([0.5, 1.5])
     end
   end

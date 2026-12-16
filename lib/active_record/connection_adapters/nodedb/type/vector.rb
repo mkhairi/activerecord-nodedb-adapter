@@ -7,9 +7,9 @@ module ActiveRecord
         # Cast for NodeDB VECTOR(N) columns.
         #
         # NodeDB renders a vector as `{0.1,0.2}` on a strict collection and
-        # `[0.1,0.2]` on a schemaless one. Builds before fb077ae98 also sent
-        # `["0.1","0.2"]` (BUG-073), which stays accepted. We accept Ruby arrays of numerics on assignment and serialise them into
-        # the literal NodeDB's INSERT path expects.
+        # `[0.1,0.2]` on a schemaless one. We accept Ruby arrays of numerics on
+        # assignment and serialise them into the literal NodeDB's INSERT path
+        # expects.
         class Vector < ActiveModel::Type::Value
           # A serialized vector. The vector engine accepts only an array, so
           # the adapter writes this as `ARRAY[...]` inline and as a `float8[]`

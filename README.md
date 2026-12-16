@@ -2,8 +2,8 @@
 
 > ## ⚠️ ALPHA — DO NOT USE IN PRODUCTION
 >
-> Version: **`0.1.0.alpha.22`**. Requires NodeDB **0.7.0-dev**, upstream
-> `main` at `cab3268e4` or newer, and
+> Version: **`0.1.0.alpha.22`**. Requires NodeDB **0.7.1**, upstream
+> `main` at `7e636b3ff` or newer, and
 > `nodedb-ruby >= 0.1.0.alpha.16`.
 >
 > This adapter is **experimental and unaudited**. It has **never been used or
@@ -40,13 +40,13 @@ handling and SQL building.
 | Area              | State |
 | ----------------- | ----- |
 | AR base adapter   | Working — extends PostgreSQLAdapter, prepared statements on over pgwire |
-| Migration DSL     | Working — `create_collection` (with `bitemporal:` flag on v0.3.0+), `create_vector_index`, `drop_collection` |
-| Model concerns    | Vector, Graph (with `graph_stats` on v0.3.0+), Timeseries, Spatial, KV, FTS |
-| Ops surface       | `show_stats` / `show_metrics` / `show_memory` / `show_roles` / `show_tenant` / `show_tenants` / `set_tenant` (v0.3.0+) |
-| Test suite        | 237 examples against live NodeDB on `7e636b3ff` |
+| Migration DSL     | Working — `create_collection` (with `bitemporal:` flag), `create_vector_index`, `drop_collection` |
+| Model concerns    | Vector, Graph (with `graph_stats`), Timeseries, Spatial, KV, FTS |
+| Ops surface       | `show_stats` / `show_metrics` / `show_memory` / `show_roles` / `show_tenant` / `show_tenants` / `set_tenant` |
+| Test suite        | 242 examples against live NodeDB on `7e636b3ff` |
 | Rails versions    | 8.1, checked on 8.1.3 |
 | Ruby versions     | 4.0+ (developed on 4.0.1) |
-| NodeDB versions   | **0.7.0-dev**, `main` at `cab3268e4` or newer (latest retest 2026-12-15 on `7e636b3ff`) |
+| NodeDB versions   | **0.7.1**, `main` at `7e636b3ff` or newer (latest retest 2026-12-16) |
 | Sample app        | [mkhairi/nodedb-on-rails](https://github.com/mkhairi/nodedb-on-rails) (Rails 8.1, full CRUD demo across every NodeDB engine + ops dashboard + personalized PageRank + bitemporal AuditLog) |
 
 ## Installation
@@ -95,8 +95,7 @@ default: &default
 The daemon bootstraps a database named `default`. Use it, or create your
 own with `bin/rails db:create`. It connects to `default` and runs
 `CREATE DATABASE`. A database that exists is reported and skipped.
-It needs a build where `CREATE DATABASE` works, checked on `c8d9071f0` as
-the superuser. On any other error the task aborts. `bin/rails db:drop`
+It was checked as the superuser. On any other error the task aborts. `bin/rails db:drop`
 drops nothing.
 
 The standard `migration_error: :page_load` Rails default works — the
@@ -271,7 +270,7 @@ conn.show_metrics   # extended Prometheus-style counters
 conn.show_memory    # per-engine memory budget snapshot
 conn.show_roles     # defined roles
 conn.show_tenant(0) # current tenant snapshot
-conn.nodedb_version # => "0.4.0" (parsed from SHOW server_version)
+conn.nodedb_version # => "0.7.1" (parsed from SHOW server_version)
 ```
 
 ## Migrations
@@ -476,17 +475,11 @@ end
 
 - Ruby 4.0+
 - Rails 8.1 (checked on 8.1.3). 8.2 is not supported yet.
-- **NodeDB 0.7.0-dev**, upstream `main` at `cab3268e4` or newer, pgwire
-  on port 6432 (and 6433 for the native transport). Builds up to
-  `7d4db168f` have no `current_database()`, so `rails db:migrate` fails
-  on them. On builds before `0a23cba1a`, prepared statements return
-  stale or missing columns, with no error. On builds before
-  `05905cb68`, a multi-row KV write gives every row one `ttl`, so a
-  row can expire early. On builds before `cab3268e4`, native `versions`
-  and `history` on a `document_strict` collection lose the `_ts_*`
-  columns.
-  - A pre-0.4 data directory makes the daemon panic at boot — start
-    with a fresh one.
+- **NodeDB 0.7.1**, upstream `main` at `7e636b3ff` or newer, pgwire on
+  port 6432 (and 6433 for the native transport). Until NodeDB 1.0, this
+  gem supports only the latest NodeDB build.
+  - NodeDB can change its on-disk format between builds. Start with a
+    fresh data directory.
   - There is no `fts` engine — use `create_fts`.
   - Dev environments need `[auth] max_failed_logins = 0` in a TOML
     config; without it, persistent lockout state trips on routine
@@ -530,7 +523,7 @@ end
 - [x] `drop_collection` rescues missing-collection errors when `if_exists: true`
 - [x] `create_collection ..., bitemporal: true` — NodeDB `BITEMPORAL` collection modifier; AR models read and write bitemporal collections, and the schema dumper round-trips the flag
 - [x] `Model.graph_stats(verbose:, as_of:)` + `connection.graph_stats(collection:, verbose:, as_of:)` — `SHOW GRAPH STATS`, scoped form
-- [x] `Graph#graph_algo(:pagerank, personalization: {...})` — NodeDB v0.3.0 personalized PageRank with Hash → JSON encoding (via nodedb-ruby `SQL::Graph.algo`)
+- [x] `Graph#graph_algo(:pagerank, personalization: {...})` — personalized PageRank with Hash → JSON encoding (via nodedb-ruby `SQL::Graph.algo`)
 - [x] `connection.show_stats / show_metrics / show_memory / show_roles / show_tenant / show_tenants / set_tenant` — operational SHOW surface; tenant identifier args validated through a strict allowlist to avoid SQL-injection through the bare-identifier interpolation
 - [x] Sample Rails 8 app with full CRUD walkthrough: [mkhairi/nodedb-on-rails](https://github.com/mkhairi/nodedb-on-rails)
 - [x] Migration column methods: `t.vector :embedding, dim: 384` and

@@ -1,6 +1,6 @@
 require "spec_helper"
 
-# NodeDB v0.3.0 operational SHOW commands surfaced as adapter helpers.
+# NodeDB operational SHOW commands surfaced as adapter helpers.
 RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter, :integration do
   let(:conn) { ActiveRecord::Base.connection }
 

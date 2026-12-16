@@ -17,11 +17,6 @@ create_collection :audit_logs, engine: :document_strict, bitemporal: true do |t|
 end
 ```
 
-The adapter emits the `ENGINE = document_strict` suffix spelling for
-bitemporal DDL — it works on every build, while the
-`WITH (engine=...)` form built a broken bitemporal schema on older
-ones.
-
 ## Reads
 
 ```ruby
@@ -68,7 +63,7 @@ AuditLog.as_of(1.hour.ago)
 
 DROP + CREATE under the same name is safe on current upstream: the
 recreated collection starts empty and the old version history stays
-buried (it resurrected into the new collection on older builds).
+buried.
 
 Full reproductions in the
 [issue tracker](https://github.com/mkhairi/activerecord-nodedb-adapter/issues?q=%22%5Bupstream%3ANodeDB%5D%22);

@@ -90,6 +90,3 @@ filtered search emits the `SELECT` that `SEARCH` rewrites into.
 - **`:cosine`:** the cosine distance.
 - **`:dot`:** the negative inner product.
 - **`:euclidean`:** the squared L2 distance.
-
-Upstream builds before `05905cb68` ignore the `metric` and rank by
-squared L2 for every metric.
