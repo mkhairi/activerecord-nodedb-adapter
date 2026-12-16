@@ -120,6 +120,13 @@ RSpec.describe NodeDB::Vector, :integration do
     expect(results.first).to include("surrogate" => a_kind_of(Integer), "distance" => a_kind_of(Float))
   end
 
+  it "returns the squared L2 distance of a filtered search without an index" do
+    conn.execute("DROP VECTOR INDEX idx_#{collection_name}_emb")
+    results = TestArticle.search_vector(:embedding, [0.1, 0.2, 0.3], limit: 2, filter: "id <> 'zz'")
+    expect(results.map { |r| [r["id"], r["surrogate"]] }).to eq([["a1", nil], ["a2", nil]])
+    expect(results.map { |r| r["distance"] }).to match([be_within(1e-6).of(0.0), be_within(1e-6).of(0.27)])
+  end
+
   it "binds the index to the named column, not a default field" do
     other = "test_articles_#{SecureRandom.hex(4)}"
     conn.create_collection(other)

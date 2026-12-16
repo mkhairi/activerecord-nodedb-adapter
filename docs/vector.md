@@ -21,10 +21,10 @@ end
 A schemaless collection needs a vector index before `search_vector`
 runs. With no index, `search_vector` raises
 `ActiveRecord::StatementInvalid` with `vector index on '<collection>'
-(<column>) does not exist`. With `filter:` it raises no error and
-returns rows with a `nil` `distance`. An index created after the rows
-exist covers those rows. A `document_strict` collection with a declared
-`VECTOR(n)` column needs no index (checked in psql).
+(<column>) does not exist`. With `filter:` it raises no error. It
+returns the squared L2 distance and a `nil` `surrogate`. An index created
+after the rows exist covers those rows. A `document_strict` collection
+with a declared `VECTOR(n)` column needs no index (checked in psql).
 
 ## Writing vectors
 
@@ -71,7 +71,7 @@ name.
 
 ```sql
 SEARCH "articles" USING VECTOR(embedding, ARRAY[0.1, 0.2, ...], 10)
-SELECT * FROM "articles" WHERE (published = true) ORDER BY vector_distance(embedding, ARRAY[0.1, 0.2, ...]) LIMIT 5
+SELECT *, vector_distance(embedding, ARRAY[0.1, 0.2, ...]) AS distance FROM "articles" WHERE (published = true) ORDER BY vector_distance(embedding, ARRAY[0.1, 0.2, ...]) LIMIT 5
 ```
 
 NodeDB rejects a `SEARCH` statement with a trailing `WHERE`, so a
