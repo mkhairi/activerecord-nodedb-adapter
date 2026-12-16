@@ -73,10 +73,10 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::DatabaseTasks do
 
       # Rails purges the test database while the development one is connected.
       it "purges the database of its config, not the connected one" do
+        other = "#{name}_other"
         tasks = described_class.new(db_config)
         tasks.create
         ActiveRecord::Base.connection.create_collection("purge_me")
-        other = "#{name}_other"
         other_config = config_for(other, transport: transport)
         described_class.new(other_config).create
         ActiveRecord::Base.connection.create_collection("keep_me")
