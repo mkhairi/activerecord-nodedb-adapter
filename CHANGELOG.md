@@ -10,6 +10,13 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Fixed
+
+- `db:purge` no longer stops at a collection that has a materialized view, a
+  change stream, a schedule, a trigger or a row policy. It drops those
+  first. Before, NodeDB refused the drop with `2BP01`. `db:test:prepare`
+  purges too, so it had the same error.
+
 ## [0.1.0.alpha.24] — 2026-12-16
 
 Tracks NodeDB upstream 0.7.1 at `7e636b3ff`. Requires NodeDB upstream

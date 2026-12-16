@@ -36,6 +36,8 @@ module ActiveRecord
         end
 
         def purge(*)
+          drop_dependents
+
           # `db:purge`, `db:test:prepare` and a stale-schema `db:prepare`
           # call this. Iterate collections
           # and DROP each one (NodeDB's analogue of TRUNCATE TABLE for
@@ -73,6 +75,32 @@ module ActiveRecord
 
         def structure_load(filename, extra_flags = nil)
           load(filename)
+        end
+
+        private
+
+        # The server refuses DROP COLLECTION while one of these exists on the
+        # collection, and it has no CASCADE for them. A streaming view reads a
+        # change stream, so the views go first.
+        def drop_dependents
+          drop_each("MATERIALIZED VIEWS") { |name| "DROP MATERIALIZED VIEW #{name}" }
+          drop_each("CHANGE STREAMS") { |name| "DROP CHANGE STREAM #{name}" }
+          drop_each("SCHEDULES") { |name| "DROP SCHEDULE #{name}" }
+          drop_each("TRIGGERS") { |name, on| "DROP TRIGGER #{name} ON #{on}" }
+          # This SHOW lists the policies of every database. The DROP reaches
+          # only the session's database, so IF EXISTS skips the others.
+          drop_each("RLS POLICIES") { |name, on| "DROP RLS POLICY IF EXISTS #{name} ON #{on}" }
+        rescue ActiveRecord::StatementInvalid => e
+          # Only an admin can list row policies. For another user, DROP
+          # COLLECTION still refuses and names what blocks it.
+          raise unless e.message.include?("permission denied")
+        end
+
+        def drop_each(kind)
+          connection.execute_nodedb("SHOW #{kind}").each do |row|
+            name, collection = row.values_at("name", "collection").map { |v| connection.quote_column_name(v) if v }
+            connection.execute_nodedb(yield(name, collection))
+          end
         end
       end
     end
