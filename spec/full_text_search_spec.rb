@@ -56,7 +56,10 @@ RSpec.describe NodeDB::FullTextSearch, :integration do
   end
 
   it "rejects engine: :fts, which NodeDB does not have" do
-    expect { conn.create_collection("#{collection_name}_x", engine: :fts) { |t| t.text :body } }
+    other = "#{collection_name}_x"
+    expect { conn.create_collection(other, engine: :fts) { |t| t.text :body } }
       .to raise_error(ActiveRecord::StatementInvalid, /unknown engine 'fts'/)
+  ensure
+    conn.drop_collection(other, if_exists: true)
   end
 end
