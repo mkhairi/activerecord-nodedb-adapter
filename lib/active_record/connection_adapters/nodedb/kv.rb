@@ -18,7 +18,7 @@ module NodeDB
       # values rather than model instances.
       def kv_get(key)
         rows = connection.select_all(
-          "SELECT key, value FROM #{table_name} WHERE key = #{connection.quote(key)} LIMIT 1"
+          "SELECT key, value FROM #{quoted_table_name} WHERE key = #{connection.quote(key)} LIMIT 1"
         )
         rows.first&.fetch("value")
       end
@@ -34,7 +34,7 @@ module NodeDB
         end
         ttl_column, ttl_value = ttl ? [", ttl", ", #{ttl}"] : ["", ""]
         connection.execute(
-          "INSERT INTO #{table_name} (key, value#{ttl_column}) " \
+          "INSERT INTO #{quoted_table_name} (key, value#{ttl_column}) " \
           "VALUES (#{connection.quote(key)}, #{connection.quote(value)}#{ttl_value}) " \
           "ON CONFLICT (key) DO UPDATE SET value = #{connection.quote(value)}"
         )
@@ -43,13 +43,13 @@ module NodeDB
 
       def kv_delete(key)
         connection.execute(
-          "DELETE FROM #{table_name} WHERE key = #{connection.quote(key)}"
+          "DELETE FROM #{quoted_table_name} WHERE key = #{connection.quote(key)}"
         )
       end
 
       def kv_exists?(key)
         rows = connection.select_all(
-          "SELECT key FROM #{table_name} WHERE key = #{connection.quote(key)} LIMIT 1"
+          "SELECT key FROM #{quoted_table_name} WHERE key = #{connection.quote(key)} LIMIT 1"
         )
         rows.any?
       end

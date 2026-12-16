@@ -24,12 +24,11 @@ module NodeDB
       # and the computed `distance` as real result columns (identical over
       # pgwire and native). `id` is the document id on schemaless,
       # document_strict and vector-engine collections.
-      # The names go out without quotes, and NodeDB folds an unquoted name
-      # to lower case. A collection with upper-case letters in its name is
-      # not found.
+      # The column name goes out without quotes, and NodeDB folds it to lower
+      # case. A column with upper-case letters in its name is not found.
       def search_vector(column, embedding, limit: 10, filter: nil)
         sql = NodeDB::SQL::Vector.search(
-          table: table_name,
+          table: quoted_table_name,
           column: column.to_s,
           embedding: embedding,
           limit: limit,

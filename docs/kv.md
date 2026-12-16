@@ -38,10 +38,10 @@ KvSession.where("key LIKE 'sess_%'").count
 ## SQL emitted
 
 ```sql
-INSERT INTO kv_sessions (key, value, ttl) VALUES ('sess_abc', 'user_id:42', 3600)
+INSERT INTO "kv_sessions" (key, value, ttl) VALUES ('sess_abc', 'user_id:42', 3600)
   ON CONFLICT (key) DO UPDATE SET value = 'user_id:42'
-SELECT * FROM kv_sessions WHERE key = 'sess_abc'
-DELETE FROM kv_sessions WHERE key = 'sess_abc'
+SELECT * FROM "kv_sessions" WHERE key = 'sess_abc'
+DELETE FROM "kv_sessions" WHERE key = 'sess_abc'
 ```
 
 `ttl:` is in seconds and must be positive. A `kv_set` without `ttl:`

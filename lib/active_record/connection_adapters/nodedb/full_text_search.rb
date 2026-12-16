@@ -30,10 +30,9 @@ module NodeDB
         quoted_q = connection.quote(query)
         fuzzy_opts = fuzzy ? ", fuzzy => true" : ""
 
-        # Bare identifiers.
         # text_match() filters server-side, so just project the id.
         sql = "SELECT id " \
-              "FROM #{table_name} " \
+              "FROM #{quoted_table_name} " \
               "WHERE text_match(#{col}, #{quoted_q}#{fuzzy_opts}) " \
               "LIMIT #{limit.to_i}"
 
