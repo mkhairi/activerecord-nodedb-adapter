@@ -10,6 +10,12 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+## [0.1.0.alpha.25] — 2026-12-16
+
+Tracks NodeDB upstream 0.7.1 at `1db539229`. Requires NodeDB upstream
+`main` at `7e636b3ff` or newer, `nodedb-ruby >= 0.1.0.alpha.17`,
+`activerecord >= 8.1, < 8.2.a` and Ruby 4.0 or later.
+
 ### Fixed
 
 - A purge empties the database that Rails names. Before, it emptied the
