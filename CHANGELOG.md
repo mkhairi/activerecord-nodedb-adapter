@@ -15,6 +15,13 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 - A purge empties the database that Rails names. Before, it emptied the
   connected one. With separate databases, `db:test:purge` in development
   emptied the development database and left the test database as it was.
+- `db:purge` no longer stops at a collection that has a materialized view, a
+  change stream, a schedule, a trigger or a row policy. Before, NodeDB
+  refused the drop with `2BP01`, also in `db:test:prepare`. The purge now
+  removes every one of these from the database, also one that blocks no
+  collection.
+- `db:purge` drops a collection with a mixed-case name. Before, it
+  stayed in place without a message.
 
 ## [0.1.0.alpha.24] — 2026-12-16
 

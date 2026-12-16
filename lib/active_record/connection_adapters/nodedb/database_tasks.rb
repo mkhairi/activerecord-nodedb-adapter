@@ -39,6 +39,7 @@ module ActiveRecord
           # Rails calls this for the test database while the development
           # database is connected.
           establish_connection
+          drop_dependents
 
           # `db:purge`, `db:test:prepare` and a stale-schema `db:prepare`
           # call this. Iterate collections
@@ -52,9 +53,9 @@ module ActiveRecord
             next if %w[schema_migrations ar_internal_metadata].include?(name)
 
             if row["partition_strategy"] == "array"
-              connection.drop_array(name, if_exists: true)
+              connection.drop_array(name, if_exists: true) # ARRAY statements take no quotes
             else
-              connection.drop_collection(name, if_exists: true)
+              connection.drop_collection(connection.quote_column_name(name), if_exists: true)
             end
           end
         end
@@ -77,6 +78,32 @@ module ActiveRecord
 
         def structure_load(filename, extra_flags = nil)
           load(filename)
+        end
+
+        private
+
+        # The server refuses DROP COLLECTION while one of these exists on the
+        # collection, and it has no CASCADE for them.
+        def drop_dependents
+          drop_each("MATERIALIZED VIEWS") { |name| "DROP MATERIALIZED VIEW #{name}" }
+          drop_each("CHANGE STREAMS") { |name| "DROP CHANGE STREAM #{name}" }
+          drop_each("SCHEDULES") { |name| "DROP SCHEDULE #{name}" }
+          drop_each("TRIGGERS") { |name, on| "DROP TRIGGER #{name} ON #{on}" }
+          # This SHOW lists the policies of every database. The DROP reaches
+          # only the session's database, so IF EXISTS skips the others.
+          drop_each("RLS POLICIES") { |name, on| "DROP RLS POLICY IF EXISTS #{name} ON #{on}" }
+        rescue ActiveRecord::StatementInvalid => e
+          # Only an admin can list row policies, or drop a change stream, a
+          # schedule or a trigger. For another user the purge leaves those in
+          # place. DROP COLLECTION then refuses and names the ones that block it.
+          raise unless e.message.include?("permission denied")
+        end
+
+        def drop_each(kind)
+          connection.execute_nodedb("SHOW #{kind}").each do |row|
+            name, collection = row.values_at("name", "collection").map { |v| connection.quote_column_name(v) if v }
+            connection.execute_nodedb(yield(name, collection))
+          end
         end
       end
     end
