@@ -22,11 +22,11 @@ module NodeDB
       # Returns an Array of Hashes with keys "id", "surrogate", "distance".
       # NodeDB's SEARCH ... USING VECTOR() projects `id`, `_surrogate`,
       # and the computed `distance` as real result columns (identical over
-      # pgwire and native). Caveat: `id` is only the document id on
-      # vector-engine collections; on document collections with a vector
-      # index it is a result ordinal — don't treat it as a key there.
-      # Note: SEARCH parser rejects a quoted collection name — bare names
-      # required (quoted columns parse since upstream 7bd4d24b6).
+      # pgwire and native). `id` is the document id on schemaless,
+      # document_strict and vector-engine collections.
+      # The names go out without quotes, and NodeDB folds an unquoted name
+      # to lower case. A collection with upper-case letters in its name is
+      # not found.
       def search_vector(column, embedding, limit: 10, filter: nil)
         sql = NodeDB::SQL::Vector.search(
           table: table_name,

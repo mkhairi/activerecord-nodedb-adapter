@@ -62,9 +62,11 @@ schemaless collection, NodeDB's `SEARCH ... USING VECTOR()` result also
 carries the document's other fields. The hashes leave them out. Look up
 content with a follow-up query when needed.
 
-The `SEARCH` parser rejects a quoted collection name (a quoted column
-is accepted since upstream `7bd4d24b6`), so the concern emits bare
-table/column names.
+`search_vector` emits the collection and column names without quotes.
+NodeDB folds an unquoted name to lower case. On a collection with
+upper-case letters in its name, `search_vector` raises
+`ActiveRecord::StatementInvalid` because the collection does not exist.
+`SEARCH` itself accepts a quoted name, so write the SQL by hand there.
 
 ## SQL emitted
 
