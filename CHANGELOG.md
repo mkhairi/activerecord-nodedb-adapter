@@ -10,6 +10,12 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+## [0.1.0.alpha.23] — 2026-12-16
+
+Tracks NodeDB upstream 0.7.1 at `7e636b3ff`. Requires NodeDB upstream
+`main` at `7e636b3ff` or newer, `nodedb-ruby >= 0.1.0.alpha.16`,
+`activerecord >= 8.1, < 8.2.a` and Ruby 4.0 or later.
+
 ### Changed
 
 - Requires NodeDB upstream `main` at `7e636b3ff` or newer. Until NodeDB 1.0,
