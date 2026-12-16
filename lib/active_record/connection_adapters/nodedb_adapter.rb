@@ -396,8 +396,11 @@ module ActiveRecord
         rows.select { |row| %w[t true].include?(row[3].to_s) }.map { |row| row[0].to_s }
       end
 
+      # NodeDB numbers a bigserial key from a sequence, but pg_class does not
+      # list it. NodeDB also has no three-argument setval(), which
+      # reset_pk_sequence! sends. With nil, reset_pk_sequence! does nothing.
       def pk_and_sequence_for(_table)
-        nil # NodeDB has no sequences
+        nil
       end
 
       def indexes(table_name)

@@ -18,6 +18,9 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 - The README and `docs/vector.md` drop three stale limits (#271). `SEARCH`
   returns document fields, which `search_vector` leaves out. `SEARCH` runs in
   a subquery. `create_table` without `engine:` makes a `bigserial` `id`.
+- `docs/vector.md` no longer says that `SEARCH` rejects a quoted collection
+  name. It now says that `search_vector` does not find a collection with
+  upper-case letters in its name.
 
 ### Fixed
 
