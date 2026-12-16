@@ -86,8 +86,8 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::DatabaseTasks do
           t.column :id, "TEXT PRIMARY KEY"
           t.column :n, :integer
         end
-        conn.create_collection("dep_log")
         [
+          'CREATE COLLECTION "Dep_Log" (id TEXT PRIMARY KEY)',
           'CREATE CHANGE STREAM "Dep_Stream" ON dep_src',
           'CREATE CONSUMER GROUP dep_group ON "Dep_Stream"',
           "CREATE MATERIALIZED VIEW dep_view ON dep_src AS SELECT n, count(*) AS c FROM dep_src GROUP BY n",
@@ -95,7 +95,7 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::DatabaseTasks do
             'SELECT event_type, count(*) AS c FROM "Dep_Stream" GROUP BY event_type',
           "CREATE SCHEDULE dep_schedule CRON '0 0 1 1 *' AS BEGIN DELETE FROM dep_src WHERE id = 'x'; END;",
           "CREATE TRIGGER dep_trigger AFTER INSERT ON dep_src FOR EACH ROW " \
-            "$$ BEGIN INSERT INTO dep_log (id) VALUES (NEW.id); END; $$",
+            '$$ BEGIN INSERT INTO "Dep_Log" (id) VALUES (NEW.id); END; $$',
           "CREATE RLS POLICY dep_policy ON dep_src FOR READ USING (id = $auth.username)"
         ].each { |sql| conn.execute(sql) }
 

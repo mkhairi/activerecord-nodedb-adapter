@@ -50,9 +50,9 @@ module ActiveRecord
             next if %w[schema_migrations ar_internal_metadata].include?(name)
 
             if row["partition_strategy"] == "array"
-              connection.drop_array(name, if_exists: true)
+              connection.drop_array(name, if_exists: true) # ARRAY statements take no quotes
             else
-              connection.drop_collection(name, if_exists: true)
+              connection.drop_collection(connection.quote_column_name(name), if_exists: true)
             end
           end
         end
@@ -80,8 +80,7 @@ module ActiveRecord
         private
 
         # The server refuses DROP COLLECTION while one of these exists on the
-        # collection, and it has no CASCADE for them. A streaming view reads a
-        # change stream, so the views go first.
+        # collection, and it has no CASCADE for them.
         def drop_dependents
           drop_each("MATERIALIZED VIEWS") { |name| "DROP MATERIALIZED VIEW #{name}" }
           drop_each("CHANGE STREAMS") { |name| "DROP CHANGE STREAM #{name}" }
@@ -91,8 +90,9 @@ module ActiveRecord
           # only the session's database, so IF EXISTS skips the others.
           drop_each("RLS POLICIES") { |name, on| "DROP RLS POLICY IF EXISTS #{name} ON #{on}" }
         rescue ActiveRecord::StatementInvalid => e
-          # Only an admin can list row policies. For another user, DROP
-          # COLLECTION still refuses and names what blocks it.
+          # Only an admin can list row policies, or drop a change stream, a
+          # schedule or a trigger. For another user the purge leaves those in
+          # place. DROP COLLECTION then refuses and names the ones that block it.
           raise unless e.message.include?("permission denied")
         end
 
