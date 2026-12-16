@@ -267,8 +267,7 @@ module ActiveRecord
       end
       private :show_command
 
-      # Persistent O(1) graph-stats counters (NodeDB v0.3.0+,
-      # `SHOW GRAPH STATS`). When `collection` is nil, aggregates across
+      # Persistent O(1) graph-stats counters (`SHOW GRAPH STATS`). When `collection` is nil, aggregates across
       # every graph collection in the tenant. Pass a pre-quoted string
       # literal as `collection` to scope to one (`connection.quote(name)`).
       def graph_stats(collection: nil, verbose: false, as_of: nil)
@@ -277,7 +276,7 @@ module ActiveRecord
         rows.to_a
       end
 
-      # NodeDB v0.3.0 operational SHOW commands. Pass-through helpers that
+      # NodeDB operational SHOW commands. Pass-through helpers that
       # return Array<Hash>. See the upstream docs for column semantics;
       # the adapter doesn't synthesise or rename columns.
       #

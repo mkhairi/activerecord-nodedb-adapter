@@ -9,8 +9,8 @@ module ActiveRecord
         # :document_strict (NodeDB removed the standalone fts engine —
         # use create_fts for a collection + fulltext index).
         #
-        # `bitemporal: true` adds NodeDB v0.3.0's BITEMPORAL modifier to
-        # the column-list parens. The collection then tracks valid-time
+        # `bitemporal: true` adds NodeDB's `bitemporal=true` option to
+        # the WITH clause. The collection then tracks valid-time
         # and system-time intervals; query the live version with the
         # default SELECT or a historical view with
         # `SELECT ... AS OF SYSTEM TIME <ms>`. Bitemporal SELECTs project

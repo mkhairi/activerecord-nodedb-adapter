@@ -12,6 +12,9 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ### Changed
 
+- Requires NodeDB upstream `main` at `7e636b3ff` or newer. Until NodeDB 1.0,
+  this gem supports only the latest NodeDB build. `graph_traverse` no longer
+  reads the flat array of ids that old builds sent.
 - Requires `nodedb-ruby >= 0.1.0.alpha.16`. On older releases,
   `search_vector` with `filter:` returns a `nil` `distance` on a schemaless
   collection with no vector index.

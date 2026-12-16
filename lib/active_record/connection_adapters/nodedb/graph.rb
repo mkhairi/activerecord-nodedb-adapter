@@ -35,8 +35,7 @@ module NodeDB
       end
 
       # Returns an Array of node ID strings reachable from `from` within
-      # `depth` hops. NodeDB v0.2.x emits a JSON object with `nodes`/`edges`
-      # keys; older versions emitted a flat array of IDs. Both are handled.
+      # `depth` hops. NodeDB emits a JSON object with `nodes`/`edges` keys.
       # The starting node (`from`) is filtered out.
       def graph_traverse(from:, depth: 1, direction: :both)
         sql = NodeDB::SQL::Graph.traverse(
@@ -47,17 +46,10 @@ module NodeDB
         )
         raw = NodeDB::Graph.silence_libpq_noise { connection.select_all(sql) }
         # pgwire returns the result as JSON text, native as a decoded Hash.
-        payload = raw.first&.fetch("result", nil) || "[]"
+        payload = raw.first.fetch("result")
         payload = JSON.parse(payload) if payload.is_a?(String)
 
-        ids =
-          case payload
-          when Array then payload
-          when Hash then Array(payload["nodes"]).map { |n| n["id"] }.compact
-          else []
-          end
-
-        ids - [from.to_s]
+        payload["nodes"].map { |n| n["id"] } - [from.to_s]
       end
 
       def graph_algo(algo, **options)
@@ -76,7 +68,7 @@ module NodeDB
       end
 
       # Persistent O(1) edge-store counters for this collection
-      # (NodeDB v0.3.0+, `SHOW GRAPH STATS`). Returns an Array of Hash rows
+      # (`SHOW GRAPH STATS`). Returns an Array of Hash rows
       # scoped to this model's `table_name`.
       #
       # The compact form (`verbose: false`, default) yields one row with

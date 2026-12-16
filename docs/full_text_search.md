@@ -1,8 +1,7 @@
 # Full-Text Search Engine
 
 NodeDB FTS provides BM25 ranking, 27-language support, CJK bigrams, and
-fuzzy matching. Since the 2026-05-18 upstream build there is no
-standalone `fts` engine — FTS lives on a `document_strict` collection
+fuzzy matching. There is no standalone `fts` engine — FTS lives on a `document_strict` collection
 plus a `CREATE FULLTEXT INDEX`.
 
 ## Setup

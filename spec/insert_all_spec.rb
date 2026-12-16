@@ -146,8 +146,7 @@ RSpec.describe "insert_all / upsert_all", :integration do
       expect(kv_model.pluck(:key)).to eq(["a"])
     end
 
-    # Each row of a multi-row KV write keeps its own ttl. Upstream builds
-    # before 05905cb68 gave every row the last non-NULL ttl in the statement.
+    # Each row of a multi-row KV write keeps its own ttl.
     context "with a declared ttl column" do
       let(:ttl_name) { "test_ia_kvttl_#{SecureRandom.hex(4)}" }
       let(:ttl_model) do

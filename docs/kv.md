@@ -49,8 +49,6 @@ clears an existing TTL.
 
 `kv_set` writes one key per statement. A multi-row `INSERT` or
 `UPSERT`, and `insert_all` or `upsert_all`, keeps each row's own `ttl`.
-Upstream builds before `05905cb68` give every row the last non-NULL
-`ttl` in the statement, so a row can expire early. A `where(ttl: n)`
-scope sets one `ttl` on every row. Inside a
+A `where(ttl: n)` scope sets one `ttl` on every row. Inside a
 transaction, `insert_all` and `upsert_all` return no rows. NodeDB
 rejects `RETURNING` on a KV write there.

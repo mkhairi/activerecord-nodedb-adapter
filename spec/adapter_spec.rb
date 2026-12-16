@@ -193,7 +193,7 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter do
       expect(conn.collections).not_to include(name)
     end
 
-    it "creates a BITEMPORAL document_strict collection (NodeDB v0.3.0+)" do
+    it "creates a BITEMPORAL document_strict collection" do
       conn.create_collection(name, engine: :document_strict, bitemporal: true) do |t|
         t.text :id, primary_key: true
         t.text :title
@@ -207,8 +207,6 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter do
         t.text :id, primary_key: true
         t.text :title
       end
-      # Autocommit write — AR txn-wrapped writes were lost on bitemporal
-      # collections on older builds.
       conn.execute("INSERT INTO #{name} (id, title) VALUES ('a', 'first')")
 
       plain = conn.select_all("SELECT * FROM #{name}").to_a
