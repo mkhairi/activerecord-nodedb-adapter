@@ -10,6 +10,12 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Fixed
+
+- A purge empties the database that Rails names. Before, it emptied the
+  connected one. With separate databases, `db:test:purge` in development
+  emptied the development database and left the test database as it was.
+
 ## [0.1.0.alpha.24] — 2026-12-16
 
 Tracks NodeDB upstream 0.7.1 at `7e636b3ff`. Requires NodeDB upstream
