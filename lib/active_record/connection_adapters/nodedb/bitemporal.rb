@@ -27,7 +27,7 @@ module NodeDB
       # a millisecond epoch Integer.
       def as_of(time)
         connection.select_all(
-          "SELECT * FROM #{table_name} AS OF SYSTEM TIME #{NodeDB::Bitemporal.system_time_ms(time)}"
+          "SELECT * FROM #{quoted_table_name} AS OF SYSTEM TIME #{NodeDB::Bitemporal.system_time_ms(time)}"
         ).to_a
       end
 
@@ -36,7 +36,7 @@ module NodeDB
       # commit timestamp in ms. Sorted oldest-first client-side.
       def versions(include_tombstones: false)
         NodeDB::Bitemporal.version_rows(
-          connection.select_all("SELECT * FROM #{table_name} AS OF SYSTEM TIME NULL"),
+          connection.select_all("SELECT * FROM #{quoted_table_name} AS OF SYSTEM TIME NULL"),
           include_tombstones: include_tombstones
         )
       end
@@ -45,7 +45,7 @@ module NodeDB
       def history(pk_value, include_tombstones: false)
         NodeDB::Bitemporal.version_rows(
           connection.select_all(
-            "SELECT * FROM #{table_name} AS OF SYSTEM TIME NULL " \
+            "SELECT * FROM #{quoted_table_name} AS OF SYSTEM TIME NULL " \
             "WHERE #{primary_key} = #{connection.quote(pk_value)}"
           ),
           include_tombstones: include_tombstones

@@ -19,10 +19,16 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   returns document fields, which `search_vector` leaves out. `SEARCH` runs in
   a subquery. `create_table` without `engine:` makes a `bigserial` `id`.
 - `docs/vector.md` no longer says that `SEARCH` rejects a quoted collection
-  name. It now says that `search_vector` does not find a collection with
-  upper-case letters in its name.
+  name.
 
 ### Fixed
+
+- `search_vector`, `fts_search`, the `kv_*` helpers and the bitemporal
+  readers quote the collection name (#282). Before, NodeDB folded the name to
+  lower case, and they raised `ActiveRecord::StatementInvalid` on a collection
+  with upper-case letters in its name. `create_collection` still sends the
+  name without quotes, so `create_collection :Posts` makes `posts`. A model on
+  it must use `self.table_name = "posts"`, as plain queries already require.
 
 - The schema dump keeps a declared `id` that is NOT NULL but not the key
   (#277), such as `id INT NOT NULL` beside `code TEXT PRIMARY KEY`. The
