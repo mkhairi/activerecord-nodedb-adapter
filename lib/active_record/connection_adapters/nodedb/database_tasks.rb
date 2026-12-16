@@ -36,6 +36,9 @@ module ActiveRecord
         end
 
         def purge(*)
+          # Rails calls this for the test database while the development
+          # database is connected.
+          establish_connection
           drop_dependents
 
           # `db:purge`, `db:test:prepare` and a stale-schema `db:prepare`
