@@ -32,7 +32,7 @@ Gem::Specification.new do |spec|
   # < 8.2.a: untested on 8.2. ".a" also excludes 8.2 prereleases and Rails
   # main (8.2.0.alpha). "< 8.2" admits them.
   spec.add_dependency "activerecord", ">= 8.1", "< 8.2.a"
-  spec.add_dependency "nodedb-ruby", ">= 0.1.0.alpha.16"
+  spec.add_dependency "nodedb-ruby", ">= 0.1.0.alpha.17"
 
   spec.add_development_dependency "rspec", "~> 3.13"
   spec.add_development_dependency "rake", "~> 13.0"
