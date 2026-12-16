@@ -36,6 +36,10 @@ module ActiveRecord
         end
 
         def purge(*)
+          # Rails calls this for the test database while the development
+          # database is connected.
+          establish_connection
+
           # `db:purge`, `db:test:prepare` and a stale-schema `db:prepare`
           # call this. Iterate collections
           # and DROP each one (NodeDB's analogue of TRUNCATE TABLE for

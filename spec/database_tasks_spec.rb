@@ -70,6 +70,27 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::DatabaseTasks do
 
         expect(conn.collections).to contain_exactly("schema_migrations")
       end
+
+      # Rails purges the test database while the development one is connected.
+      it "purges the database of its config, not the connected one" do
+        tasks = described_class.new(db_config)
+        tasks.create
+        ActiveRecord::Base.connection.create_collection("purge_me")
+        other = "#{name}_other"
+        other_config = config_for(other, transport: transport)
+        described_class.new(other_config).create
+        ActiveRecord::Base.connection.create_collection("keep_me")
+
+        tasks.purge
+
+        expect(ActiveRecord::Base.connection.select_value("SELECT current_database()")).to eq(name)
+        expect(ActiveRecord::Base.connection.collections).to be_empty
+        ActiveRecord::Base.establish_connection(other_config)
+        expect(ActiveRecord::Base.connection.collections).to contain_exactly("keep_me")
+      ensure
+        NodedbHelper.connect!
+        drop_database(other)
+      end
     end
   end
 
