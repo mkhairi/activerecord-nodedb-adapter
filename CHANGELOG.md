@@ -19,6 +19,13 @@ Requires NodeDB upstream `main` at `8fd197474` or newer.
   the session's database, so a policy of another database no longer
   reaches the purge.
 
+### Fixed
+
+- Over `transport: "native"`, a server error now maps to the same
+  ActiveRecord error as over pgwire. A duplicate key raises
+  `ActiveRecord::RecordNotUnique`, not `ActiveRecord::StatementInvalid`,
+  so `create_or_find_by` works over native.
+
 ## [0.1.0.alpha.25] — 2026-12-16
 
 Tracks NodeDB upstream 0.7.1 at `1db539229`. Requires NodeDB upstream

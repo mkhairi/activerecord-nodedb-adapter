@@ -97,6 +97,19 @@ RSpec.describe "ActiveRecord over transport: native", :integration do
     expect(found.score).to eq(7)
   end
 
+  it "raises RecordNotUnique for a duplicate primary key, as over pgwire" do
+    NativeWidget.create!(id: "dup", name: "a", score: 1)
+
+    expect { NativeWidget.create!(id: "dup", name: "b", score: 2) }
+      .to raise_error(ActiveRecord::RecordNotUnique, /23505/)
+  end
+
+  it "keeps StatementInvalid for an error without a SQLSTATE" do
+    expect { conn.execute("SELEKT 1") }.to raise_error(ActiveRecord::StatementInvalid) { |e|
+      expect(e).not_to be_a(ActiveRecord::RecordNotUnique)
+    }
+  end
+
   it "UPDATEs a model" do
     NativeWidget.create!(id: "b1", name: "beta", score: 1)
     NativeWidget.find("b1").update!(score: 99)
