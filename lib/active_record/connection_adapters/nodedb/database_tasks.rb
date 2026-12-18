@@ -89,9 +89,7 @@ module ActiveRecord
           drop_each("CHANGE STREAMS") { |name| "DROP CHANGE STREAM #{name}" }
           drop_each("SCHEDULES") { |name| "DROP SCHEDULE #{name}" }
           drop_each("TRIGGERS") { |name, on| "DROP TRIGGER #{name} ON #{on}" }
-          # This SHOW lists the policies of every database. The DROP reaches
-          # only the session's database, so IF EXISTS skips the others.
-          drop_each("RLS POLICIES") { |name, on| "DROP RLS POLICY IF EXISTS #{name} ON #{on}" }
+          drop_each("RLS POLICIES") { |name, on| "DROP RLS POLICY #{name} ON #{on}" }
         rescue ActiveRecord::StatementInvalid => e
           # Only an admin can list row policies, or drop a change stream, a
           # schedule or a trigger. For another user the purge leaves those in
