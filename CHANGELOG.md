@@ -10,7 +10,10 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
-Requires NodeDB upstream `main` at `8fd197474` or newer.
+## [0.1.0.alpha.26] — 2026-12-18
+
+Tracks NodeDB upstream 0.7.1 at `8fd197474`. Requires NodeDB upstream
+`main` at `8fd197474` or newer.
 
 ### Changed
 
