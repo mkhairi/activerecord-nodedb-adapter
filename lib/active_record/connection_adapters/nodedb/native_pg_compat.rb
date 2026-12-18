@@ -157,6 +157,14 @@ module ActiveRecord
             end
         end
 
+        # A native error text starts with its SQLSTATE ("23505: ..."). AR
+        # reads the code from the result of a PG::Error, so this stand-in
+        # result carries it, and RecordNotUnique and the others map as over
+        # pgwire.
+        SqlState = Data.define(:code) do
+          def error_field(field) = (code if field == ::PG::PG_DIAG_SQLSTATE)
+        end
+
         # AR rescues PG::Error / PG::ConnectionBad on the connection path;
         # surface native failures as those so translation works.
         def translate
@@ -164,7 +172,7 @@ module ActiveRecord
         rescue NodeDB::ConnectionError => e
           raise ::PG::ConnectionBad, e.message
         rescue NodeDB::Error => e
-          raise ::PG::Error, e.message
+          raise ::PG::Error.new(e.message, result: SqlState.new(e.message[/\A([0-9A-Z]{5}): /, 1]))
         end
       end
     end
