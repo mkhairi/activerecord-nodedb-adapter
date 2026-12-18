@@ -130,7 +130,7 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::DatabaseTasks do
         end
       end
 
-      # SHOW RLS POLICIES lists every database, so the purge sees this policy.
+      # SHOW RLS POLICIES lists only the session's database.
       it "leaves a row policy of another database in place" do
         other = "#{name}_src"
         with_default_database do |pg|
@@ -139,11 +139,15 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::DatabaseTasks do
 
           tasks = described_class.new(db_config)
           tasks.create
-          expect(ActiveRecord::Base.connection.select_value("SELECT current_database()")).to eq(name)
-          expect(ActiveRecord::Base.connection.select_all("SHOW RLS POLICIES").pluck("collection")).to include(other)
+          conn = ActiveRecord::Base.connection
+          expect(conn.select_value("SELECT current_database()")).to eq(name)
+          conn.execute("CREATE COLLECTION own_src (id TEXT PRIMARY KEY) WITH (engine='document_strict')")
+          conn.execute("CREATE RLS POLICY own_policy ON own_src FOR READ USING (id = $auth.username)")
+          expect(conn.select_all("SHOW RLS POLICIES").pluck("collection")).to contain_exactly("own_src")
 
           tasks.purge
 
+          expect(conn.select_all("SHOW RLS POLICIES").to_a).to be_empty
           expect(pg.exec("SHOW RLS POLICIES ON #{other}").ntuples).to eq(1)
         ensure
           pg.exec("DROP RLS POLICY IF EXISTS dep_policy ON #{other}")

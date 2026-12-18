@@ -10,6 +10,15 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+Requires NodeDB upstream `main` at `8fd197474` or newer.
+
+### Changed
+
+- `db:purge` drops each listed row policy with a plain `DROP RLS POLICY`,
+  without `IF EXISTS`. NodeDB on `8fd197474` lists only the policies of
+  the session's database, so a policy of another database no longer
+  reaches the purge.
+
 ## [0.1.0.alpha.25] — 2026-12-16
 
 Tracks NodeDB upstream 0.7.1 at `1db539229`. Requires NodeDB upstream
