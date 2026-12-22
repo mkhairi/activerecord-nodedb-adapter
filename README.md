@@ -118,8 +118,9 @@ Set `connect_timeout` and `read_timeout` (seconds) to bound a native
 connection. With neither, a server that stops answering blocks the
 caller. pgwire takes `connect_timeout` and libpq's `keepalives*`.
 
-Without `port:`, pgwire uses 6432 and native uses 6433. `PGPORT` and a
-libpq `service:` still apply.
+Without `port:`, pgwire uses 6432 and native uses 6433. On pgwire,
+`PGPORT`, `PGSERVICE` and a libpq `service:` still apply. Native reads
+none of them.
 
 ## Engines
 

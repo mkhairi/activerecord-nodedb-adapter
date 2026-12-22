@@ -12,7 +12,6 @@ require_relative "nodedb/connection_pool_patch"
 require_relative "nodedb/native_pg_compat"
 require_relative "nodedb/session_settings"
 require_relative "nodedb/advisory_locks"
-require_relative "nodedb/type/raw_bytea"
 require_relative "nodedb/type/vector"
 require_relative "nodedb/type/geometry"
 require_relative "nodedb/type/json"
@@ -40,10 +39,12 @@ module ActiveRecord
       PGWIRE_PORT = 6432
 
       # libpq's own default is 5432, so a config without `port:` sent the
-      # login to a local PostgreSQL. PGPORT and `service:` still apply.
+      # login to a local PostgreSQL. PGPORT, PGSERVICE and `service:` still
+      # apply. libpq reads an empty port as 5432, so empty counts as unset.
       def initialize(...)
         super
-        return if ENV["PGPORT"] || @connection_parameters[:service]
+        @connection_parameters.delete(:port) if @connection_parameters[:port].to_s.empty?
+        return if @connection_parameters[:service] || %w[PGPORT PGSERVICE].any? { |k| !ENV[k].to_s.empty? }
 
         @connection_parameters[:port] ||=
           native_transport? ? NodeDB::Native::Connection::DEFAULT_PORT : PGWIRE_PORT
@@ -51,7 +52,7 @@ module ActiveRecord
 
       # psql has the same 5432 default. A configured port overrides this.
       def self.dbconsole(config, options = {})
-        ENV["PGPORT"] ||= PGWIRE_PORT.to_s
+        ENV["PGPORT"] = PGWIRE_PORT.to_s if ENV["PGPORT"].to_s.empty?
         super
       end
 
@@ -216,8 +217,9 @@ module ActiveRecord
         m.register_type(GEOMETRY_OID) { |_oid, _fmod, sql_type| Nodedb::Type::Geometry.new(sql_type: sql_type) }
         m.register_type("json") { Nodedb::Type::Json.new }
         m.register_type("jsonb") { Nodedb::Type::Json.new }
-        # Native returns the stored bytes, not pgwire's `\x...` text.
-        m.register_type("bytea", Nodedb::Type::RawBytea.new) if native_transport?
+        # Native returns the stored bytes, and PostgreSQL's unescape corrupts
+        # values that hold a backslash.
+        m.register_type("bytea", ActiveModel::Type::Binary.new) if native_transport?
         BASE_TYPE_OIDS.each { |oid, name| m.alias_type(oid, name) }
       end
 

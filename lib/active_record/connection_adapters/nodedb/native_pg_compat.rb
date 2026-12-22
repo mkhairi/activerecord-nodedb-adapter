@@ -11,7 +11,8 @@ module ActiveRecord
       # pgwire), and the NodeDB adapter already drives model attribute
       # casting from the schema (overridden #column_definitions), so the
       # result shim reports a TEXT oid for every column and lets AR's
-      # existing type pipeline do the rest.
+      # existing type pipeline do the rest. BYTEA is the exception: native
+      # returns raw bytes.
       class NativePGCompat
         # PG::Result-shaped wrapper over a NodeDB::Native::Result.
         class Result
@@ -82,8 +83,10 @@ module ActiveRecord
 
         # A URL config gives a String. As in libpq, 0 or less means no limit.
         def self.seconds(value)
-          value = Float(value) if value
-          value if value&.positive?
+          return if value.to_s.empty?
+
+          value = Float(value)
+          value if value.positive?
         end
         private_class_method :seconds
 
@@ -121,7 +124,7 @@ module ActiveRecord
           end
           raise ::PG::ConnectionBad, "native connection cannot be reset" unless params
 
-          @native = NodeDB::Native::Connection.connect(**params)
+          @native = translate { NodeDB::Native::Connection.connect(**params) }
           @txn = ::PG::PQTRANS_IDLE
           self
         end

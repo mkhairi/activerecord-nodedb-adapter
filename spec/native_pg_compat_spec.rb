@@ -187,6 +187,14 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::NativePGCompat do
       expect(compat.reset).to be(compat)
       expect(NodeDB::Native::Connection).to have_received(:connect).with(**params)
     end
+
+    it "raises PG::ConnectionBad when the connect fails" do
+      old_native = instance_double(NodeDB::Native::Connection,
+        connection_parameters: {host: "localhost"}, close: nil)
+      allow(NodeDB::Native::Connection).to receive(:connect).and_raise(NodeDB::ConnectionError, "refused")
+
+      expect { described_class.new(old_native).reset }.to raise_error(PG::ConnectionBad, "refused")
+    end
   end
 
   describe ".connect fail-closed TLS guard" do

@@ -20,27 +20,30 @@ RSpec.describe "BYTEA columns" do
       "pgwire without prepared statements" => {prepared_statements: false},
       "native" => {transport: "native", port: NodedbHelper::NATIVE_PORT}
     }.each do |label, overrides|
-      it "keeps the bytes over #{label}" do
-        NodedbHelper.connect!
-        config = ActiveRecord::Base.connection_db_config.configuration_hash
-        ActiveRecord::Base.establish_connection(config.merge(overrides))
-        conn = ActiveRecord::Base.connection
-        name = "test_adapter_bin_#{SecureRandom.hex(4)}"
-        conn.execute("CREATE COLLECTION #{name} (id TEXT PRIMARY KEY, bin BYTEA) WITH (engine='document_strict')")
-        model = Class.new(ActiveRecord::Base) do
-          self.table_name = name
-          def self.name = "TestBinary"
+      %w[document_strict columnar kv].each do |engine|
+        it "keeps the bytes in #{engine} over #{label}" do
+          NodedbHelper.connect!
+          config = ActiveRecord::Base.connection_db_config.configuration_hash
+          ActiveRecord::Base.establish_connection(config.merge(overrides))
+          conn = ActiveRecord::Base.connection
+          name = "test_adapter_bin_#{SecureRandom.hex(4)}"
+          conn.execute("CREATE COLLECTION #{name} (id TEXT PRIMARY KEY, bin BYTEA) WITH (engine='#{engine}')")
+          model = Class.new(ActiveRecord::Base) do
+            self.table_name = name
+            def self.name = "TestBinary"
+          end
+
+          model.create!(id: "a", bin: raw)
+          model.create!(id: "b", bin: "")
+          model.insert_all([{id: "c", bin: "\\x41"}])
+          expect(model.where(id: "b").pluck(:bin)).to eq(["".b])
+          model.where(id: "b").update_all(bin: raw + "z")
+
+          expect(model.order(:id).pluck(:bin)).to eq([raw, raw + "z", "\\x41".b])
+          expect(model.where(bin: raw).pluck(:id)).to eq(["a"])
+        ensure
+          conn&.drop_collection(name, if_exists: true)
         end
-
-        model.create!(id: "a", bin: raw)
-        model.create!(id: "b", bin: "")
-        model.insert_all([{id: "c", bin: "\\x41"}])
-        model.where(id: "b").update_all(bin: raw + "z")
-
-        expect(model.order(:id).pluck(:bin)).to eq([raw, raw + "z", "\\x41".b])
-        expect(model.where(bin: raw).pluck(:id)).to eq(["a"])
-      ensure
-        conn&.drop_collection(name, if_exists: true)
       end
     end
   end

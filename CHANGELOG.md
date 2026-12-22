@@ -18,10 +18,12 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   column raised. `Model.new` now shows a literal default. On kv, columnar,
   spatial, timeseries and vector storage, a function default such as `now()`
   shows after a `reload`.
-- A config without `port:` connects to 6432, not to PostgreSQL's 5432.
-  `PGPORT` and `service:` still apply. `rails dbconsole` does the same.
+- A pgwire config without `port:` connects to 6432, not to PostgreSQL's
+  5432. On pgwire, `PGPORT`, `PGSERVICE` and `service:` still apply.
+  `rails dbconsole` defaults to 6432 too.
 - `transport: native` honours `connect_timeout` and `read_timeout`, and a
-  failed connect raises `ActiveRecord::ConnectionNotEstablished`.
+  failed connect or reconnect raises
+  `ActiveRecord::ConnectionNotEstablished`.
 - `insert_all`, and every write without prepared statements, keeps the bytes
   of a binary column. Before, NodeDB stored their `\x...` text. Binary
   columns now work over `transport: native`.
