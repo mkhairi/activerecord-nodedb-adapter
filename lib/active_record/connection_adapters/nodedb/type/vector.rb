@@ -30,17 +30,31 @@ module ActiveRecord
           def type = :vector
           def serializable?(value) = value.nil? || value.is_a?(Array) || value.is_a?(String)
 
+          # User input. A value that is not a vector raises ArgumentError.
           def cast(value)
             case value
             when nil then nil
-            when Array then value.map(&:to_f)
             when Data then value.values
-            when String then begin
-              JSON.parse(value.tr("{}", "[]")).map(&:to_f)
-            rescue
-              nil
+            when Array then finite_floats(value)
+            when String then (value.valid_encoding? && value.strip.empty?) ? nil : finite_floats(parse(value))
+            else raise ArgumentError, "cannot cast #{value.class} to a vector"
             end
+          end
+
+          # Raise at assignment, not at the first read or save.
+          def assert_valid_value(value) = cast(value)
+
+          # Stored value. A schemaless field can hold anything, so a read
+          # returns nil for a value that is not a vector. pgwire sends text.
+          # The native transport sends decoded Ruby objects.
+          def deserialize(value)
+            case value
+            when Data then value.values
+            when String then JSON.parse(value.tr("{}", "[]")).map(&:to_f)
+            when Array then value.map(&:to_f)
             end
+          rescue JSON::ParserError, NoMethodError, ArgumentError, EncodingError
+            nil
           end
 
           def serialize(value)
@@ -50,6 +64,24 @@ module ActiveRecord
           end
 
           private
+
+          def parse(text)
+            parsed = JSON.parse(text.tr("{}", "[]"))
+            return parsed if parsed.is_a?(Array)
+
+            raise ArgumentError, "#{text.inspect.truncate(80)} is not a vector"
+          rescue JSON::ParserError, EncodingError
+            raise ArgumentError, "#{text.inspect.truncate(80)} is not a vector"
+          end
+
+          def finite_floats(values)
+            values.map do |v|
+              float = Float(v, exception: false)
+              next float if float&.finite?
+
+              raise ArgumentError, "vector element #{v.inspect} is not a finite number"
+            end
+          end
 
           def extract_dim(sql_type)
             return nil unless sql_type

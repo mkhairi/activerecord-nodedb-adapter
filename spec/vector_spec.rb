@@ -9,6 +9,58 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::Type::Vector do
     end
   end
 
+  {
+    [1.0, nil] => /element nil/,
+    [1.0, "x"] => /element "x"/,
+    [1.0, Float::NAN] => /element NaN/,
+    [1.0, Float::INFINITY] => /element Infinity/,
+    "garbage" => /"garbage" is not a vector/,
+    "5" => /"5" is not a vector/,
+    5 => /cannot cast Integer/
+  }.each do |input, message|
+    it "rejects #{input.inspect} from the caller" do
+      type = described_class.new
+
+      expect { type.assert_valid_value(input) }.to raise_error(ArgumentError, message)
+      expect { type.serialize(input) }.to raise_error(ArgumentError, message)
+    end
+  end
+
+  it "casts numeric strings and treats blank text as nil" do
+    type = described_class.new
+
+    expect(type.cast(["0.5", 1])).to eq([0.5, 1.0])
+    expect([type.cast(""), type.cast(" "), type.cast(nil)]).to eq([nil, nil, nil])
+  end
+
+  {
+    "badly encoded text" => "[1,\xff]",
+    "UTF-16 text" => "[1,2]".encode("UTF-16LE"),
+    "long UTF-16 text" => "[#{"1," * 60}1]".encode("UTF-16LE"),
+    "JSON null" => "null",
+    "a null element in text" => "[1,null]"
+  }.each do |label, input|
+    it "rejects #{label} from the caller" do
+      type = described_class.new
+
+      expect { type.assert_valid_value(input) }.to raise_error(ArgumentError)
+      expect { type.serialize(input) }.to raise_error(ArgumentError)
+    end
+  end
+
+  it "reads a stored value that is not a vector as nil" do
+    type = described_class.new
+
+    ["garbage", "5", nil, 5, {"a" => 1}, "[1,\xff]"].each do |stored|
+      expect(type.deserialize(stored)).to be_nil, "for #{stored.inspect}"
+    end
+  end
+
+  # The native transport sends a stored array already decoded.
+  it "reads a stored Array without the input checks" do
+    expect(described_class.new.deserialize([1, nil])).to eq([1.0, 0.0])
+  end
+
   # The vector engine takes only an array: an ARRAY[...] literal inline, or a
   # float8[] parameter. Document collections take both too.
   it "serializes to a value the adapter writes as an array" do
@@ -53,6 +105,15 @@ RSpec.describe "AR writes to a VECTOR column", :integration do
     end
   end
 
+  it "keeps the stored vector when an update gets a bad value" do
+    conn.execute("CREATE COLLECTION #{name} (id TEXT PRIMARY KEY, embedding VECTOR(3)) WITH (engine='document_strict')")
+    record = model.create!(id: "a", embedding: [1.0, 2.0, 3.0])
+
+    expect { record.update!(embedding: [1.0, nil, 3.0]) }.to raise_error(ArgumentError)
+    expect { model.insert_all([{id: "b", embedding: "garbage"}]) }.to raise_error(ArgumentError)
+    expect(model.pluck(:id, :embedding)).to eq([["a", [1.0, 2.0, 3.0]]])
+  end
+
   it "create! writes a vector that search_vector finds on a schemaless collection" do
     conn.create_collection(name)
     conn.create_vector_index("idx_#{name}_emb", on: name, column: :embedding, metric: :cosine, dim: 3)
@@ -64,6 +125,34 @@ RSpec.describe "AR writes to a VECTOR column", :integration do
 
     expect(model.search_vector(:embedding, [0.1, 0.2, 0.3], limit: 2).size).to eq(2)
     expect(model.find("a").embedding).to eq([0.1, 0.2, 0.3])
+  end
+end
+
+RSpec.describe "AR reads a VECTOR attribute over native", :integration do
+  after(:all) { NodedbHelper.connect! if NODEDB_AVAILABLE }
+
+  # Native sends a stored number as an Integer, not as text.
+  it "reads a stored number as nil and lets an update repair it" do
+    NodedbHelper.connect!
+    config = ActiveRecord::Base.connection_db_config.configuration_hash
+    ActiveRecord::Base.establish_connection(config.merge(transport: "native", port: NodedbHelper::NATIVE_PORT))
+    conn = ActiveRecord::Base.connection
+    name = "test_vecn_#{SecureRandom.hex(4)}"
+    conn.create_collection(name)
+    conn.execute("INSERT INTO #{name} (id, embedding) VALUES ('a', 5)")
+    model = Class.new(ActiveRecord::Base) do
+      self.table_name = name
+      def self.name = "TestVectorNative"
+      attribute :embedding, :vector
+    end
+
+    record = model.find("a")
+    expect(record.embedding).to be_nil
+    expect(model.pluck(:embedding)).to eq([nil])
+    record.update!(embedding: [1.0, 2.0, 3.0])
+    expect(record.reload.embedding).to eq([1.0, 2.0, 3.0])
+  ensure
+    conn&.drop_collection(name, if_exists: true)
   end
 end
 
