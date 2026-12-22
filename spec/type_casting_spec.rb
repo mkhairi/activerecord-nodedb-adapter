@@ -63,7 +63,8 @@ RSpec.describe "NodeDB type casting (no daemon)" do
   describe "DEFAULT reflection" do
     def default_of(type, nullable = "true")
       col = reflect([["id", "TEXT PRIMARY KEY", "false"], ["v", type, nullable]])["v"]
-      [col.default, col.default_function]
+      # The value a model gets. ActiveRecord 8.1.4+ keeps Column#default as the raw string.
+      [col.send(:cast_type).deserialize(col.default), col.default_function]
     end
 
     {
@@ -79,7 +80,7 @@ RSpec.describe "NodeDB type casting (no daemon)" do
       "INT DEFAULT (7)" => 7,
       "FLOAT DEFAULT 1e3" => 1000.0,
       "BOOLEAN DEFAULT FALSE" => false,
-      "TIMESTAMP DEFAULT '2020-01-01 00:00:00'" => "2020-01-01 00:00:00"
+      "TIMESTAMP DEFAULT '2020-01-01 00:00:00'" => Time.utc(2020, 1, 1)
     }.each do |type, value|
       it "reads the literal in #{type}" do
         expect(default_of(type)).to eq([value, nil])
