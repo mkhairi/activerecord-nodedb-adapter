@@ -12,6 +12,7 @@ require_relative "nodedb/connection_pool_patch"
 require_relative "nodedb/native_pg_compat"
 require_relative "nodedb/session_settings"
 require_relative "nodedb/advisory_locks"
+require_relative "nodedb/type/raw_bytea"
 require_relative "nodedb/type/vector"
 require_relative "nodedb/type/geometry"
 require_relative "nodedb/type/json"
@@ -24,31 +25,6 @@ require_relative "nodedb/kv"
 require_relative "nodedb/full_text_search"
 
 module ActiveRecord
-  module ConnectionHandling
-    def nodedb_connection(config)
-      conn_params = config.symbolize_keys.slice(
-        :host, :port, :dbname, :user, :password, :connect_timeout,
-        :keepalives, :keepalives_idle, :keepalives_interval, :keepalives_count,
-        :sslmode, :sslcert, :sslkey, :sslrootcert
-      )
-      conn_params[:dbname] ||= conn_params.delete(:database)
-
-      native = config.symbolize_keys[:transport].to_s == "native"
-      # pgwire default 6432; native binary protocol default 6433.
-      conn_params[:port] ||= native ? 6433 : 6432
-      config = config.merge(port: conn_params[:port])
-
-      client =
-        if native
-          ConnectionAdapters::Nodedb::NativePGCompat.connect(conn_params)
-        else
-          ConnectionAdapters::NodedbAdapter.new_client(conn_params)
-        end
-
-      ConnectionAdapters::NodedbAdapter.new(client, logger, conn_params, config)
-    end
-  end
-
   module ConnectionAdapters
     class NodedbAdapter < PostgreSQLAdapter
       ADAPTER_NAME = "NodeDB"
@@ -60,6 +36,24 @@ module ActiveRecord
 
       # NodeDB version string reported by SELECT version()
       NODEDB_VERSION_RE = /NodeDB\s+([\d.]+)/i
+
+      PGWIRE_PORT = 6432
+
+      # libpq's own default is 5432, so a config without `port:` sent the
+      # login to a local PostgreSQL. PGPORT and `service:` still apply.
+      def initialize(...)
+        super
+        return if ENV["PGPORT"] || @connection_parameters[:service]
+
+        @connection_parameters[:port] ||=
+          native_transport? ? NodeDB::Native::Connection::DEFAULT_PORT : PGWIRE_PORT
+      end
+
+      # psql has the same 5432 default. A configured port overrides this.
+      def self.dbconsole(config, options = {})
+        ENV["PGPORT"] ||= PGWIRE_PORT.to_s
+        super
+      end
 
       def adapter_name
         ADAPTER_NAME
@@ -222,7 +216,15 @@ module ActiveRecord
         m.register_type(GEOMETRY_OID) { |_oid, _fmod, sql_type| Nodedb::Type::Geometry.new(sql_type: sql_type) }
         m.register_type("json") { Nodedb::Type::Json.new }
         m.register_type("jsonb") { Nodedb::Type::Json.new }
+        # Native returns the stored bytes, not pgwire's `\x...` text.
+        m.register_type("bytea", Nodedb::Type::RawBytea.new) if native_transport?
         BASE_TYPE_OIDS.each { |oid, name| m.alias_type(oid, name) }
+      end
+
+      # NodeDB stores the text of an inline '\x...' literal, not the bytes it
+      # stands for. It reads X'...' as bytes, over pgwire and native alike.
+      def quoted_binary(value) # :nodoc:
+        "X'#{value.to_s.unpack1("H*")}'"
       end
 
       # Quote NodeDB-friendly literals for engine-specific Ruby values.
@@ -458,10 +460,15 @@ module ActiveRecord
       # connect/reconnect path would PG.connect to the native port.
       def connect
         if native_transport?
-          @raw_connection = Nodedb::NativePGCompat.connect(@connection_parameters)
+          # AR keeps only libpq keywords in @connection_parameters.
+          @raw_connection = Nodedb::NativePGCompat.connect(
+            @connection_parameters.merge(read_timeout: @config[:read_timeout])
+          )
         else
           super
         end
+      rescue NodeDB::ConnectionError => ex
+        raise ConnectionNotEstablished.new(ex.message, connection_pool: @pool)
       rescue ConnectionNotEstablished => ex
         raise ex.set_pool(@pool)
       end

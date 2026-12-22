@@ -114,6 +114,13 @@ plaintext TCP with no TLS support. If `database.yml` sets
 silently downgrading to an unencrypted connection. Use the default
 pgwire transport (libpq) when TLS is required.
 
+Set `connect_timeout` and `read_timeout` (seconds) to bound a native
+connection. With neither, a server that stops answering blocks the
+caller. pgwire takes `connect_timeout` and libpq's `keepalives*`.
+
+Without `port:`, pgwire uses 6432 and native uses 6433. `PGPORT` and a
+libpq `service:` still apply.
+
 ## Engines
 
 ### Vector search
