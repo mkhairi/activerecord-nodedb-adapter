@@ -11,6 +11,18 @@ module ActiveRecord
         end
       end
 
+      # Raised when a lock is requested inside an open transaction.
+      class AdvisoryLockInTransaction < ActiveRecord::ActiveRecordError
+        def initialize(key)
+          super("advisory lock '#{key}' cannot be taken inside an open transaction: " \
+            "NodeDB checks the lock row at COMMIT, so two holders would run at once. " \
+            "Take the lock first, then open the transaction inside its block. " \
+            "A lock taken in a migration body needs disable_ddl_transaction!. " \
+            "To run the migrator inside a transaction, set advisory_locks: false " \
+            "in the database config.")
+        end
+      end
+
       # NodeDB has no advisory-lock primitives (the pg_advisory_* family
       # raises "function does not exist"; upstream won't-fix on the pgwire
       # surface), so the mutex is implemented
@@ -33,6 +45,9 @@ module ActiveRecord
       # block API covers in-process failures; rows older than
       # `advisory_lock_ttl` seconds (connection config, default 3600)
       # are treated as stale and stolen on acquire.
+      #
+      # A lock must be taken outside a transaction. Inside one, the INSERT
+      # is staged: NodeDB checks the key at COMMIT, after the block ran.
       module AdvisoryLocks
         ADVISORY_LOCKS_COLLECTION = "ar_advisory_locks"
         ADVISORY_LOCK_TTL = 3600
@@ -128,6 +143,8 @@ module ActiveRecord
         end
 
         def acquire_advisory_key(key)
+          raise AdvisoryLockInTransaction, key if transaction_open?
+
           ensure_advisory_lock_collection
           try_advisory_insert(key) ||
             (steal_stale_advisory_lock(key) && try_advisory_insert(key))

@@ -126,6 +126,76 @@ RSpec.describe "with_advisory_lock block API", :integration do
     expect(lock_row).to be_nil
   end
 
+  it "refuses to take a lock inside an open transaction" do
+    error = ActiveRecord::ConnectionAdapters::Nodedb::AdvisoryLockInTransaction
+    yielded = false
+
+    conn.transaction do
+      expect { conn.with_advisory_lock(name) { yielded = true } }.to raise_error(error, /#{name}/)
+      expect { conn.with_advisory_lock!(name) { yielded = true } }.to raise_error(error)
+      expect { conn.get_advisory_lock_named(name) }.to raise_error(error)
+    end
+
+    expect(yielded).to be(false)
+    expect(conn.advisory_lock_exists?(name)).to be(false)
+  end
+
+  it "stays reentrant when the inner call is inside a transaction" do
+    result = conn.with_advisory_lock(name) do
+      conn.transaction { conn.with_advisory_lock(name) { :inner } }
+    end
+
+    expect(result).to eq(:inner)
+    expect(lock_row).to be_nil
+  end
+
+  it "excludes a second connection while the holder has a transaction open" do
+    held = Queue.new
+    done = Queue.new
+    holder = Thread.new do
+      ActiveRecord::Base.connection_pool.with_connection do |other|
+        other.with_advisory_lock(name, timeout_seconds: 5) do
+          other.transaction do
+            other.execute("SELECT 1")
+            held << true
+            done.pop
+          end
+        end
+      end
+    rescue => e
+      held << e
+    end
+    expect(held.pop(timeout: 10)).to be(true)
+
+    expect(conn.with_advisory_lock(name, timeout_seconds: 0) { :never }).to be(false)
+  ensure
+    done << true
+    holder&.join(5) || holder&.kill
+  end
+
+  it "refuses the numeric migrator call inside an open transaction" do
+    error = ActiveRecord::ConnectionAdapters::Nodedb::AdvisoryLockInTransaction
+
+    conn.transaction do
+      expect { conn.get_advisory_lock(rand(1_000_000..9_999_999)) }.to raise_error(error)
+    end
+  end
+
+  it "refuses a different lock inside a transaction and releases the held one" do
+    error = ActiveRecord::ConnectionAdapters::Nodedb::AdvisoryLockInTransaction
+    second = "#{name}-second"
+
+    expect {
+      conn.with_advisory_lock(name) do
+        conn.transaction { conn.with_advisory_lock(second) { :never } }
+      end
+    }.to raise_error(error, /#{second}/)
+
+    expect(conn.advisory_lock_exists?(name)).to be(false)
+    expect(conn.advisory_lock_exists?(second)).to be(false)
+    expect(conn.with_advisory_lock(name) { :ok }).to eq(:ok)
+  end
+
   it "with_advisory_lock! raises FailedToAcquireLock when held elsewhere" do
     conn.get_advisory_lock_named(name)
     conn.execute("UPDATE #{coll} SET owner = 'someone-else' WHERE id = #{conn.quote(name)}")
@@ -173,5 +243,18 @@ RSpec.describe "with_advisory_lock block API", :integration do
     rescue
       nil
     end
+  end
+end
+
+RSpec.describe "advisory_locks config (no daemon)" do
+  def locks_enabled?(**config)
+    ActiveRecord::ConnectionAdapters::NodedbAdapter.new(
+      {adapter: "nodedb", host: "127.0.0.1", database: "default"}.merge(config)
+    ).advisory_locks_enabled?
+  end
+
+  it "turns the migrator lock off with advisory_locks: false" do
+    expect(locks_enabled?).to be(true)
+    expect(locks_enabled?(advisory_locks: false)).to be(false)
   end
 end
