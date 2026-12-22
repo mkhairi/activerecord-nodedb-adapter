@@ -59,6 +59,44 @@ RSpec.describe "NodeDB type casting (no daemon)" do
     end
   end
 
+  describe "DEFAULT reflection" do
+    def default_of(type, nullable = "true")
+      col = reflect([["id", "TEXT PRIMARY KEY", "false"], ["v", type, nullable]])["v"]
+      [col.default, col.default_function]
+    end
+
+    {
+      "TEXT DEFAULT 'hey'" => "hey",
+      "TEXT DEFAULT 'it''s'" => "it's",
+      "TEXT DEFAULT ''" => "",
+      "TEXT DEFAULT 'NOT NULL'" => "NOT NULL",
+      "TEXT DEFAULT 'a''b DEFAULT c'" => "a'b DEFAULT c",
+      "TEXT DEFAULT 'a'::text" => "a",
+      "TEXT NOT NULL DEFAULT 'a'" => "a",
+      "TEXT DEFAULT 'x' NOT NULL" => "x",
+      "INT DEFAULT -7" => -7,
+      "INT DEFAULT (7)" => 7,
+      "FLOAT DEFAULT 1e3" => 1000.0,
+      "BOOLEAN DEFAULT FALSE" => false,
+      "TIMESTAMP DEFAULT '2020-01-01 00:00:00'" => "2020-01-01 00:00:00"
+    }.each do |type, value|
+      it "reads the literal in #{type}" do
+        expect(default_of(type)).to eq([value, nil])
+      end
+    end
+
+    ["now()", "CURRENT_TIMESTAMP", "1 + 2", "nextval('t_v_seq')", "upper('x')"].each do |expr|
+      it "reports #{expr} as a function default" do
+        expect(default_of("BIGINT DEFAULT #{expr}")).to eq([nil, expr])
+      end
+    end
+
+    it "reports no default for DEFAULT NULL or a bare type" do
+      expect(default_of("TEXT DEFAULT NULL")).to eq([nil, nil])
+      expect(default_of("TEXT NOT NULL", "false")).to eq([nil, nil])
+    end
+  end
+
   describe "Nodedb::Type::Json" do
     let(:json) { ActiveRecord::ConnectionAdapters::Nodedb::Type::Json.new }
 

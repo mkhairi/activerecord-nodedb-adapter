@@ -200,6 +200,10 @@ module ActiveRecord
       # PostgreSQL's float8[] type, for a vector bound as a parameter.
       FLOAT8_ARRAY_OID = 1022
 
+      # The DEFAULT expression in a DESCRIBE type. A quoted string can hold
+      # any word, so the constraint that ends the clause must close the type.
+      DESCRIBE_DEFAULT = /\sDEFAULT\s+((?:'(?:[^']|'')*'|[^'])+?)(?=\s+(?:NOT\s+NULL|NULL|PRIMARY\s+KEY)\s*\z|\s*\z)/i
+
       # DESCRIBE `__storage` types whose writes reject RETURNING inside an
       # explicit transaction. Document collections accept it there.
       NO_RETURNING_IN_TRANSACTION = %w[kv columnar spatial timeseries vector].freeze
@@ -492,7 +496,8 @@ module ActiveRecord
       # per-engine — vector-engine collections expose 0 rows and kv
       # collections miss columns, while DESCRIBE is complete everywhere.
       #
-      # DESCRIBE returns: [field, type, nullable]
+      # DESCRIBE returns: [field, type, nullable]. The type carries the
+      # DEFAULT clause as written: `INT NOT NULL DEFAULT 7`.
       # Maps to the 10-element array new_column_from_field expects:
       #   [column_name, type, default, notnull, oid, fmod, collation, comment, identity, attgenerated]
       def column_definitions(table_name)
@@ -503,7 +508,7 @@ module ActiveRecord
         # Schema.normalize filters the internal rows of DESCRIBE.
         NodeDB::Schema.normalize(rows).map do |col|
           sql_type, oid = nodedb_column_type(col)
-          [col.name, sql_type, nil, !col.nullable, oid, -1, nil, nil, "", ""]
+          [col.name, sql_type, col.type[DESCRIBE_DEFAULT, 1], !col.nullable, oid, -1, nil, nil, "", ""]
         end
       end
 
@@ -524,6 +529,11 @@ module ActiveRecord
       # column reads nothing back, so leave the clause off. A raw `insert`
       # passes no primary key and returns the RETURNING value. It keeps the
       # clause where NodeDB accepts it.
+      #
+      # AR also asks for each column with a function default. Where NodeDB
+      # rejects the clause, those attributes stay nil until a reload. A
+      # missing primary key keeps the clause: the server error is better
+      # than a record without its key.
       def sql_for_insert(sql, pk, binds, returning)
         return super unless transaction_open?
 
@@ -532,8 +542,9 @@ module ActiveRecord
         pk = primary_key(table_ref) || false if raw && table_ref
         wanted = Array(returning || pk || nil).map(&:to_s)
         supplied = sql[/\AINSERT INTO\s+\S+\s*\(([^)]*)\)/i, 1].to_s.split(",").map { |c| c.strip.delete('"') }
-        return super if wanted.empty? || (wanted - supplied).any?
-        return super if raw && table_ref && !NO_RETURNING_IN_TRANSACTION.include?(collection_storage(table_ref))
+        missing = wanted - supplied
+        return super if wanted.empty? || missing.intersect?(Array(pk || nil).map(&:to_s)) || (raw && missing.any?)
+        return super if (raw || missing.any?) && table_ref && !NO_RETURNING_IN_TRANSACTION.include?(collection_storage(table_ref))
 
         [sql, binds]
       end
@@ -544,11 +555,20 @@ module ActiveRecord
           .find { |row| row[0].to_s == "__storage" }&.at(1)&.to_s
       end
 
-      # NodeDB has no function defaults; skip the Regexp#match? that would fail
-      # if column_default is non-String.
+      # DESCRIBE echoes the DEFAULT clause as SQL text, without the type cast
+      # that PostgreSQL's catalog adds. A literal becomes the column default.
+      def extract_value_from_default(default)
+        case default
+        when /\A'((?:[^']|'')*)'(?:::[\w. ]+)?\z/m then $1.gsub("''", "'")
+        when /\A(?:true|false)\z/i then default.downcase
+        when /\A\(?(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)\)?\z/i then $1
+        end
+      end
+
+      # Any other expression (`now()`, `1 + 2`) is evaluated by the server, so
+      # Rails must leave the column out of an INSERT that does not set it.
       def has_default_function?(default_value, default)
-        return false unless default.is_a?(String)
-        super
+        default_value.nil? && !default.nil? && !default.match?(/\ANULL\z/i)
       end
     end
   end

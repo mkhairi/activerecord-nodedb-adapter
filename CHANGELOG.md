@@ -10,6 +10,15 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Fixed
+
+- A column DEFAULT now reaches the model. With `partial_inserts` false, the
+  Rails default, an INSERT sent NULL for every column the caller did not
+  set. A nullable column stored NULL in place of its default, and a NOT NULL
+  column raised. `Model.new` now shows a literal default. On kv, columnar,
+  spatial, timeseries and vector storage, a function default such as `now()`
+  shows after a `reload`.
+
 ## [0.1.0.alpha.26] — 2026-12-18
 
 Tracks NodeDB upstream 0.7.1 at `8fd197474`. Requires NodeDB upstream
