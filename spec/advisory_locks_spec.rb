@@ -126,6 +126,50 @@ RSpec.describe "with_advisory_lock block API", :integration do
     expect(lock_row).to be_nil
   end
 
+  it "refuses to take a lock inside an open transaction" do
+    error = ActiveRecord::ConnectionAdapters::Nodedb::AdvisoryLockInTransaction
+    yielded = false
+
+    conn.transaction do
+      expect { conn.with_advisory_lock(name) { yielded = true } }.to raise_error(error, /#{name}/)
+      expect { conn.with_advisory_lock!(name) { yielded = true } }.to raise_error(error)
+      expect { conn.get_advisory_lock_named(name) }.to raise_error(error)
+    end
+
+    expect(yielded).to be(false)
+    expect(conn.advisory_lock_exists?(name)).to be(false)
+  end
+
+  it "stays reentrant when the inner call is inside a transaction" do
+    result = conn.with_advisory_lock(name) do
+      conn.transaction { conn.with_advisory_lock(name) { :inner } }
+    end
+
+    expect(result).to eq(:inner)
+    expect(lock_row).to be_nil
+  end
+
+  it "excludes a second connection while the holder has a transaction open" do
+    held = Queue.new
+    done = Queue.new
+    holder = Thread.new do
+      ActiveRecord::Base.connection_pool.with_connection do |other|
+        other.with_advisory_lock(name) do
+          other.transaction do
+            held << true
+            done.pop
+          end
+        end
+      end
+    end
+    held.pop
+
+    expect(conn.with_advisory_lock(name, timeout_seconds: 0) { :never }).to be(false)
+  ensure
+    done << true
+    holder&.join
+  end
+
   it "with_advisory_lock! raises FailedToAcquireLock when held elsewhere" do
     conn.get_advisory_lock_named(name)
     conn.execute("UPDATE #{coll} SET owner = 'someone-else' WHERE id = #{conn.quote(name)}")

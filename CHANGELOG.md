@@ -16,6 +16,10 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   infinite element, for text that is not a JSON array, and for a value that
   is not an Array or a String. Before, a nil or non-numeric element was
   stored as `0.0`, and bad text or a value of another class as NULL.
+- Breaking: `with_advisory_lock` and the other acquire calls raise
+  `AdvisoryLockInTransaction` inside an open transaction. Before, two
+  holders could run the block at once. Take the lock first, then open the
+  transaction. A test of locked code needs `use_transactional_tests = false`.
 
 ### Fixed
 
