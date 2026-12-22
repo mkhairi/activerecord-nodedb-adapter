@@ -31,13 +31,12 @@ module ActiveRecord
           def serializable?(value) = value.nil? || value.is_a?(Array) || value.is_a?(String)
 
           # User input. A value that is not a vector raises ArgumentError.
-          # Before, a bad element became 0.0 and a bad String became NULL.
           def cast(value)
             case value
             when nil then nil
             when Data then value.values
             when Array then finite_floats(value)
-            when String then value.strip.empty? ? nil : finite_floats(parse(value))
+            when String then (value.valid_encoding? && value.strip.empty?) ? nil : finite_floats(parse(value))
             else raise ArgumentError, "cannot cast #{value.class} to a vector"
             end
           end
@@ -45,13 +44,16 @@ module ActiveRecord
           # Raise at assignment, not at the first read or save.
           def assert_valid_value(value) = cast(value)
 
-          # Stored text. A schemaless field can hold anything, so a read
-          # returns nil for text that is not a vector.
+          # Stored value. A schemaless field can hold anything, so a read
+          # returns nil for a value that is not a vector. pgwire sends text.
+          # The native transport sends decoded Ruby objects.
           def deserialize(value)
-            return cast(value) unless value.is_a?(String)
-
-            JSON.parse(value.tr("{}", "[]")).map(&:to_f)
-          rescue JSON::ParserError, NoMethodError
+            case value
+            when Data then value.values
+            when String then JSON.parse(value.tr("{}", "[]")).map(&:to_f)
+            when Array then value.map(&:to_f)
+            end
+          rescue JSON::ParserError, NoMethodError, ArgumentError, EncodingError
             nil
           end
 
@@ -67,9 +69,9 @@ module ActiveRecord
             parsed = JSON.parse(text.tr("{}", "[]"))
             return parsed if parsed.is_a?(Array)
 
-            raise ArgumentError, "#{text.truncate(80).inspect} is not a vector"
-          rescue JSON::ParserError
-            raise ArgumentError, "#{text.truncate(80).inspect} is not a vector"
+            raise ArgumentError, "#{text.inspect.truncate(80)} is not a vector"
+          rescue JSON::ParserError, EncodingError
+            raise ArgumentError, "#{text.inspect.truncate(80)} is not a vector"
           end
 
           def finite_floats(values)

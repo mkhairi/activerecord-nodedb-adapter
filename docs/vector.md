@@ -43,7 +43,8 @@ Item.create!(id: "a", embedding: [0.1, 0.2, 0.3])
 ```
 
 A value that is not a vector raises `ArgumentError` at assignment: a `nil`,
-non-numeric, NaN or infinite element, or text that does not parse.
+non-numeric, NaN or infinite element, text that is not a JSON array, or a
+value that is not an Array or a String. Blank text is `nil`.
 
 The vector engine accepts only an array. The adapter writes the value
 as an `ARRAY[...]` literal, or binds it as a `float8[]` parameter. Every
