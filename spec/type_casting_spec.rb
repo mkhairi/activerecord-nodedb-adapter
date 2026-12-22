@@ -1,4 +1,5 @@
 require "spec_helper"
+require "timeout"
 require "active_record/connection_adapters/nodedb_adapter"
 
 RSpec.describe "NodeDB type casting (no daemon)" do
@@ -56,6 +57,50 @@ RSpec.describe "NodeDB type casting (no daemon)" do
       ["[0.5,1.5]", '["0.5","1.5"]', "{0.5,1.5}"].each do |s|
         expect(t.deserialize(s)).to eq([0.5, 1.5])
       end
+    end
+  end
+
+  describe "DEFAULT reflection" do
+    def default_of(type, nullable = "true")
+      col = reflect([["id", "TEXT PRIMARY KEY", "false"], ["v", type, nullable]])["v"]
+      # The value a model gets. ActiveRecord 8.1.4+ keeps Column#default as the raw string.
+      [col.send(:cast_type).deserialize(col.default), col.default_function]
+    end
+
+    {
+      "TEXT DEFAULT 'hey'" => "hey",
+      "TEXT DEFAULT 'it''s'" => "it's",
+      "TEXT DEFAULT ''" => "",
+      "TEXT DEFAULT 'NOT NULL'" => "NOT NULL",
+      "TEXT DEFAULT 'a''b DEFAULT c'" => "a'b DEFAULT c",
+      "TEXT DEFAULT 'a'::text" => "a",
+      "TEXT NOT NULL DEFAULT 'a'" => "a",
+      "TEXT DEFAULT 'x' NOT NULL" => "x",
+      "INT DEFAULT -7" => -7,
+      "INT DEFAULT (7)" => 7,
+      "FLOAT DEFAULT 1e3" => 1000.0,
+      "BOOLEAN DEFAULT FALSE" => false,
+      "TIMESTAMP DEFAULT '2020-01-01 00:00:00'" => Time.utc(2020, 1, 1)
+    }.each do |type, value|
+      it "reads the literal in #{type}" do
+        expect(default_of(type)).to eq([value, nil])
+      end
+    end
+
+    ["now()", "CURRENT_TIMESTAMP", "1 + 2", "nextval('t_v_seq')", "upper('x')"].each do |expr|
+      it "reports #{expr} as a function default" do
+        expect(default_of("BIGINT DEFAULT #{expr}")).to eq([nil, expr])
+      end
+    end
+
+    it "reads an unbalanced quote string in linear time" do
+      type = "TEXT DEFAULT '" + "''" * 5_000 + " x"
+      expect(Timeout.timeout(5) { default_of(type) }).to eq([nil, nil])
+    end
+
+    it "reports no default for DEFAULT NULL or a bare type" do
+      expect(default_of("TEXT DEFAULT NULL")).to eq([nil, nil])
+      expect(default_of("TEXT NOT NULL", "false")).to eq([nil, nil])
     end
   end
 
