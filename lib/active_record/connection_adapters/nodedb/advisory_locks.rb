@@ -17,7 +17,9 @@ module ActiveRecord
           super("advisory lock '#{key}' cannot be taken inside an open transaction: " \
             "NodeDB checks the lock row at COMMIT, so two holders would run at once. " \
             "Take the lock first, then open the transaction inside its block. " \
-            "In a migration, call disable_ddl_transaction!.")
+            "A lock taken in a migration body needs disable_ddl_transaction!. " \
+            "To run the migrator inside a transaction, set advisory_locks: false " \
+            "in the database config.")
         end
       end
 

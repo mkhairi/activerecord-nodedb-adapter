@@ -42,9 +42,12 @@ You write idiomatic AR; the adapter swallows the workaround:
   namespacing. Caveat: not session-scoped — a crashed holder's lock
   is stolen after `advisory_lock_ttl` seconds (config, default 3600).
   Take the lock before you open a transaction. Inside one, the adapter
-  raises `AdvisoryLockInTransaction`, because NodeDB checks the lock row
-  only at COMMIT. A test that wraps each example in a transaction must
-  turn that off (`self.use_transactional_tests = false`) for locked code.
+  raises `AdvisoryLockInTransaction` unless the caller already holds that
+  lock, because NodeDB checks the lock row only at COMMIT. Running the
+  migrator inside an open transaction raises too. `advisory_locks: false`
+  in the database config turns its lock off. A test that wraps each
+  example in a transaction must turn that off
+  (`self.use_transactional_tests = false`) for locked code.
 - **Delete tombstones in bitemporal history** — NodeDB records a delete as
   a version that repeats the old values. `versions` and `history` hide it.
   Pass `include_tombstones: true` to see it.
