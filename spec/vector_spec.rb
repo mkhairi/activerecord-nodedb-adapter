@@ -9,6 +9,36 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::Type::Vector do
     end
   end
 
+  {
+    [1.0, nil] => /element nil/,
+    [1.0, "x"] => /element "x"/,
+    [1.0, Float::NAN] => /element NaN/,
+    [1.0, Float::INFINITY] => /element Infinity/,
+    "garbage" => /"garbage" is not a vector/,
+    "5" => /"5" is not a vector/,
+    5 => /cannot cast Integer/
+  }.each do |input, message|
+    it "rejects #{input.inspect} from the caller" do
+      type = described_class.new
+
+      expect { type.assert_valid_value(input) }.to raise_error(ArgumentError, message)
+      expect { type.serialize(input) }.to raise_error(ArgumentError, message)
+    end
+  end
+
+  it "casts numeric strings and treats blank text as nil" do
+    type = described_class.new
+
+    expect(type.cast(["0.5", 1])).to eq([0.5, 1.0])
+    expect([type.cast(""), type.cast(" "), type.cast(nil)]).to eq([nil, nil, nil])
+  end
+
+  it "reads stored text that is not a vector as nil" do
+    type = described_class.new
+
+    expect([type.deserialize("garbage"), type.deserialize("5"), type.deserialize(nil)]).to eq([nil, nil, nil])
+  end
+
   # The vector engine takes only an array: an ARRAY[...] literal inline, or a
   # float8[] parameter. Document collections take both too.
   it "serializes to a value the adapter writes as an array" do
@@ -51,6 +81,15 @@ RSpec.describe "AR writes to a VECTOR column", :integration do
       expect(model.order(:id).map { |r| [r.id, r.embedding] })
         .to eq([["a", [9.0, 9.0, 9.0]], ["b", [3.0, 2.0, 1.0]], ["c", [1.0, 1.0, 1.0]]])
     end
+  end
+
+  it "keeps the stored vector when an update gets a bad value" do
+    conn.execute("CREATE COLLECTION #{name} (id TEXT PRIMARY KEY, embedding VECTOR(3)) WITH (engine='document_strict')")
+    record = model.create!(id: "a", embedding: [1.0, 2.0, 3.0])
+
+    expect { record.update!(embedding: [1.0, nil, 3.0]) }.to raise_error(ArgumentError)
+    expect { model.insert_all([{id: "b", embedding: "garbage"}]) }.to raise_error(ArgumentError)
+    expect(model.pluck(:id, :embedding)).to eq([["a", [1.0, 2.0, 3.0]]])
   end
 
   it "create! writes a vector that search_vector finds on a schemaless collection" do

@@ -10,6 +10,12 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Changed
+
+- A vector attribute raises `ArgumentError` for a nil, non-numeric, NaN or
+  infinite element, and for text that is not a vector. Before, a bad element
+  was stored as `0.0` and bad text as NULL.
+
 ### Fixed
 
 - A column DEFAULT now reaches the model. With `partial_inserts` false, the
