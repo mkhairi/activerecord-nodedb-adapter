@@ -1,4 +1,5 @@
 require "spec_helper"
+require "timeout"
 require "active_record/connection_adapters/nodedb_adapter"
 
 RSpec.describe "NodeDB type casting (no daemon)" do
@@ -89,6 +90,11 @@ RSpec.describe "NodeDB type casting (no daemon)" do
       it "reports #{expr} as a function default" do
         expect(default_of("BIGINT DEFAULT #{expr}")).to eq([nil, expr])
       end
+    end
+
+    it "reads an unbalanced quote string in linear time" do
+      type = "TEXT DEFAULT '" + "''" * 5_000 + " x"
+      expect(Timeout.timeout(5) { default_of(type) }).to eq([nil, nil])
     end
 
     it "reports no default for DEFAULT NULL or a bare type" do

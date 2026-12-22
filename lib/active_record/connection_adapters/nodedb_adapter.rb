@@ -202,7 +202,8 @@ module ActiveRecord
 
       # The DEFAULT expression in a DESCRIBE type. A quoted string can hold
       # any word, so the constraint that ends the clause must close the type.
-      DESCRIBE_DEFAULT = /\sDEFAULT\s+((?:'(?:[^']|'')*'|[^'])+?)(?=\s+(?:NOT\s+NULL|NULL|PRIMARY\s+KEY)\s*\z|\s*\z)/i
+      # An escaped '' reads as two adjacent strings, which keeps the match linear.
+      DESCRIBE_DEFAULT = /\sDEFAULT\s+((?:'[^']*'|[^'])+?)(?=\s+(?:NOT\s+NULL|NULL|PRIMARY\s+KEY)\s*\z|\s*\z)/i
 
       # DESCRIBE `__storage` types whose writes reject RETURNING inside an
       # explicit transaction. Document collections accept it there.
