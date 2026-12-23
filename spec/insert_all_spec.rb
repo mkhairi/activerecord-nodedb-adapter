@@ -161,9 +161,10 @@ RSpec.describe "insert_all / upsert_all", :integration do
       after { conn.drop_collection(ttl_name, if_exists: true) }
 
       it "keeps each row's own ttl in insert_all and upsert_all" do
-        ttl_model.insert_all([{key: "a", value: "x", ttl: 3600}, {key: "b", value: "y", ttl: 2}, {key: "c", value: "z", ttl: nil}])
-        ttl_model.upsert_all([{key: "d", value: "x", ttl: 3600}, {key: "e", value: "y", ttl: 2}])
-        expect(ttl_model.order(:key).pluck(:key)).to eq(%w[a b c d e])
+        inserted = ttl_model.insert_all([{key: "a", value: "x", ttl: 3600}, {key: "b", value: "y", ttl: 2}, {key: "c", value: "z", ttl: nil}])
+        upserted = ttl_model.upsert_all([{key: "d", value: "x", ttl: 3600}, {key: "e", value: "y", ttl: 2}])
+        # The returned keys show the writes. A slow read can miss the 2-second rows.
+        expect((inserted.rows + upserted.rows).flatten.sort).to eq(%w[a b c d e])
 
         # The 2-second rows expire. The 3600-second and NULL-ttl rows stay.
         deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10
