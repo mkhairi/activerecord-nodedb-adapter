@@ -10,6 +10,16 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking**: `db:drop`, `db:drop:all`, `db:reset` and `db:migrate:reset`
+  now delete data. `db:drop` drops each database of the current environment
+  with its collections, also while a session is open on it. Before, it
+  dropped nothing, Rails reported a drop, and `db:reset` failed on the old
+  collections. For `default`, which NodeDB does not drop, these tasks raise
+  and delete nothing there. Run `db:purge`, then `db:schema:load`, to
+  rebuild it.
+
 ### Fixed
 
 - The helpers of `Vector`, `FullTextSearch`, `Graph`, `Spatial`, `Bitemporal`

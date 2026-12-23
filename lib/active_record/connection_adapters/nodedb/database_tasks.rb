@@ -5,16 +5,16 @@ module ActiveRecord
     module Nodedb
       # Database tasks for `bin/rails db:*` (create, drop, schema dump, ...).
       #
-      # `db:create` runs CREATE DATABASE from the bootstrapped `default`
-      # database. `db:drop` drops nothing. Structure dump/load go through
-      # `db/schema.rb` via our SchemaDumper (#26).
+      # `db:create` and `db:drop` run CREATE DATABASE and DROP DATABASE from
+      # the bootstrapped `default` database, which `db:drop` refuses to drop.
+      # Structure dump/load go through `db/schema.rb` via our SchemaDumper (#26).
       #
       # PG's task class handles `db:migrate`, `db:rollback`,
       # `db:migrate:status`, `db:seed`, charset, etc. correctly already.
       # We subclass to replace create, drop and purge, and keep the rest.
       class DatabaseTasks < ActiveRecord::Tasks::PostgreSQLDatabaseTasks
-        # The daemon bootstraps this database. CREATE DATABASE runs from it,
-        # as PostgreSQL's tasks run it from `postgres`.
+        # The daemon bootstraps this database. CREATE DATABASE and DROP
+        # DATABASE run from it, as PostgreSQL's tasks run them from `postgres`.
         MAINTENANCE_DATABASE = "default"
 
         # NodeDB rejects the ENCODING clause that PostgreSQL's
@@ -31,8 +31,24 @@ module ActiveRecord
           raise ActiveRecord::DatabaseAlreadyExists, e.message
         end
 
-        def drop(*)
-          $stdout.puts "[nodedb] db:drop skipped: the adapter does not drop databases."
+        # CASCADE also removes the collections and the arrays. The server
+        # first materializes each clone of the database. An open session
+        # does not block the drop.
+        def drop
+          name = db_config.database.to_s
+          if name.empty?
+            raise ActiveRecord::ActiveRecordError,
+              "The database config has no database name, so there is nothing to drop. " \
+              "Set `database:` in config/database.yml."
+          end
+          if name.casecmp?(MAINTENANCE_DATABASE)
+            raise ActiveRecord::ActiveRecordError,
+              "NodeDB does not drop its built-in '#{MAINTENANCE_DATABASE}' database. To empty and rebuild it, " \
+              "run `bin/rails db:purge`, then `bin/rails db:schema:load`."
+          end
+
+          establish_connection(configuration_hash.merge(database: MAINTENANCE_DATABASE))
+          connection.execute("DROP DATABASE IF EXISTS #{connection.quote_column_name(name)} CASCADE")
         end
 
         def purge(*)
