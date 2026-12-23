@@ -10,6 +10,11 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+## [0.1.0.alpha.29] — 2026-12-23
+
+Tracks NodeDB upstream 0.7.2 at `8cd9ba422`. Requires NodeDB upstream
+`main` at `8cd9ba422` or newer.
+
 ### Changed
 
 - **Breaking**: a missing database raises `ActiveRecord::NoDatabaseError` on both
