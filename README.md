@@ -2,7 +2,7 @@
 
 > ## ⚠️ ALPHA — DO NOT USE IN PRODUCTION
 >
-> Version: **`0.1.0.alpha.27`**. Requires NodeDB **0.7.2**, upstream
+> Version: **`0.1.0.alpha.28`**. Requires NodeDB **0.7.2**, upstream
 > `main` at `8cd9ba422` or newer, and
 > `nodedb-ruby >= 0.1.0.alpha.21`.
 >
