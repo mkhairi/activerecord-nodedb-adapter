@@ -4,7 +4,7 @@
 >
 > Version: **`0.1.0.alpha.27`**. Requires NodeDB **0.7.2**, upstream
 > `main` at `8cd9ba422` or newer, and
-> `nodedb-ruby >= 0.1.0.alpha.17`.
+> `nodedb-ruby >= 0.1.0.alpha.21`.
 >
 > This adapter is **experimental and unaudited**. It has **never been used or
 > tested in any production environment**. The migration DSL, model concerns,
@@ -43,7 +43,7 @@ handling and SQL building.
 | Migration DSL     | Working — `create_collection` (with `bitemporal:` flag), `create_vector_index`, `drop_collection` |
 | Model concerns    | Vector, Graph (with `graph_stats`), Timeseries, Spatial, KV, FTS |
 | Ops surface       | `show_stats` / `show_metrics` / `show_memory` / `show_roles` / `show_tenant` / `show_tenants` / `set_tenant` |
-| Test suite        | 377 examples against live NodeDB on `8cd9ba422` |
+| Test suite        | 399 examples against live NodeDB on `8cd9ba422` |
 | Rails versions    | 8.1, checked on 8.1.3 |
 | Ruby versions     | 4.0+ (developed on 4.0.1) |
 | NodeDB versions   | **0.7.2**, `main` at `8cd9ba422` or newer (latest retest 2026-12-23) |
@@ -203,6 +203,7 @@ end
 
 Location.within_distance(lat: 40.75, lon: -73.98, meters: 500)
 Location.order_by_distance(lat: 40.75, lon: -73.98).limit(5)
+Location.within_bbox(min_lon: -74.0, min_lat: 40.7, max_lon: -73.9, max_lat: 40.8)
 ```
 
 ### Key-Value
@@ -291,7 +292,7 @@ conn.show_metrics   # extended Prometheus-style counters
 conn.show_memory    # per-engine memory budget snapshot
 conn.show_roles     # defined roles
 conn.show_tenant(0) # current tenant snapshot
-conn.nodedb_version # => "0.7.1" (parsed from SHOW server_version)
+conn.nodedb_version # => "0.7.2" (parsed from SHOW server_version)
 ```
 
 ## Migrations
@@ -428,10 +429,7 @@ one there that is meant to stay unsaved:
 class Article < ApplicationRecord
   attribute :embedding, :vector       # Array<Float>     <-> "[0.1, 0.2, ...]"
   attribute :payload,   :json         # Hash / Array     <-> JSON string
-  attribute :geom,      :geometry     # WKT string passthrough (write path
-                                      # works upstream via ST_GeomFromText /
-                                      # ST_MakePoint; read-side accessors
-                                      # still pending — see known issues)
+  attribute :geom,      :geometry     # String: write WKT; a GEOMETRY column reads GeoJSON
 end
 
 Article.new(embedding: [0.1, 0.2, 0.3], payload: { source: "demo" })

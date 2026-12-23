@@ -79,8 +79,7 @@ RSpec.describe "Model concerns and the connection lease", :integration do
     expect([near, ordered, box]).to all(be_a(ActiveRecord::Relation))
     expect(near.map(&:id)).to eq(["near"])
     expect(ordered.map(&:id)).to eq(%w[near far])
-    # NodeDB has no && operator, so this relation cannot load.
-    expect(box.to_sql).to include(%("geom" && ST_MakeEnvelope(100.0, 2.0, 102.0, 4.0, 4326)))
+    expect(box.map(&:id)).to eq(["near"])
   end
 
   it "Bitemporal releases the connection" do

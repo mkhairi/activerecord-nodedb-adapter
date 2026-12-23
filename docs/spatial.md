@@ -3,14 +3,10 @@
 NodeDB spatial uses R*-tree indexing, geohash, H3, and OGC predicates
 compatible with PostGIS function names.
 
-> **Status on current upstream (`3a06321e`):** the geometry **write
-> path works** — `ST_GeomFromText` / `ST_MakePoint` / `ST_GeomFromWKB`
-> evaluate on INSERT and round-trip as GeoJSON on raw column reads.
-> The **read-side accessors are still broken** (`ST_AsText` / `ST_X` /
-> `ST_Y` return empty; `ST_DWithin` rejects constructor arguments), so
-> the concern's predicate helpers below do not return usable results
-> yet. For working distance queries today, use the document_strict +
-> Ruby haversine pattern at the bottom.
+> **Status on NodeDB 0.7.2 (`8cd9ba422`):** geometry writes, the read
+> accessors (`ST_AsText`, `ST_X`, `ST_Y`) and the three helpers below work
+> over pgwire and native. Some relation methods raise. See
+> [Limits](#limits).
 
 ## Setup
 
@@ -28,7 +24,7 @@ class Place < ApplicationRecord
 end
 ```
 
-## Geometry writes (working)
+## Geometry writes
 
 ```ruby
 conn = ActiveRecord::Base.connection
@@ -38,15 +34,17 @@ conn.execute(<<~SQL)
 SQL
 
 conn.select_all("SELECT id, geom, label FROM places").to_a
-# => [{ "id" => "1",
-#       "geom" => "{\"type\":\"Point\",\"coordinates\":[101.6869,3.139]}",
+# => [{ "id" => 1,
+#       "geom" => "{\"coordinates\":[101.6869,3.139],\"type\":\"Point\"}",
 #       "label" => "KL" }]
 ```
 
-## Predicate helpers (blocked on upstream read-side functions)
+`ST_GeomFromText('POINT(101.6869 3.1390)')` also writes a geometry.
 
-The concern ships the PostGIS-shaped API; it emits correct SQL but the
-underlying functions don't evaluate on current upstream:
+## Predicate helpers
+
+Each helper returns a relation. `column:` names the geometry column and
+defaults to `:geom`.
 
 ```ruby
 Place.within_distance(lat: 40.75, lon: -73.98, meters: 1000)
@@ -54,15 +52,70 @@ Place.order_by_distance(lat: 40.75, lon: -73.98).limit(10)
 Place.within_bbox(min_lon: -74.0, min_lat: 40.7, max_lon: -73.9, max_lat: 40.8)
 ```
 
+They send this SQL, shown without quoting, the table prefix and the `WHERE`
+parentheses:
+
 ```sql
-SELECT * FROM places WHERE ST_DWithin(geom, ST_Point(-73.9967, 40.7484), 1000)
-SELECT *, ST_Distance(geom, ST_Point(-73.9967, 40.7484)) AS distance FROM places ORDER BY distance
-SELECT * FROM places WHERE geom && ST_MakeEnvelope(-74.0, 40.7, -73.9, 40.8, 4326)
+SELECT * FROM places WHERE ST_DWithin(geom, ST_Point(-73.98, 40.75), 1000.0)
+SELECT *, ST_Distance(geom, ST_Point(-73.98, 40.75)) AS distance FROM places ORDER BY distance ASC LIMIT 10
+SELECT * FROM places WHERE ST_Intersects(geom, ST_MakeEnvelope(-74.0, 40.7, -73.9, 40.8))
 ```
 
-## Working pattern today: document_strict + Ruby haversine
+`order_by_distance` adds a `distance` attribute in meters. `as:` renames it.
+It is a String, so call `to_f` on it. It is `nil` for a row with no geometry,
+and that row sorts last.
 
-What the sample app ships — plain lat/lon columns, distance in Ruby:
+### Limits
+
+Measured on `8cd9ba422` over pgwire and native, on spatial,
+document_strict and columnar collections.
+
+| Call | `within_bbox`, `within_distance` | `order_by_distance` |
+|------|----------------------------------|---------------------|
+| load, `limit`, `exists?`, `size` on a loaded relation | works | works |
+| `count` | raises | raises |
+| `count(:id)`, `size` on an unloaded relation | raises | works |
+| `distinct` | raises | works |
+| `pluck(:id)` | works | raises |
+
+The calls that raise give `ActiveRecord::StatementInvalid`. To count rows,
+use a call that works:
+
+```ruby
+Place.within_bbox(min_lon: -74.0, min_lat: 40.7, max_lon: -73.9, max_lat: 40.8).pluck(:id).size
+Place.within_distance(lat: 40.75, lon: -73.98, meters: 1000).pluck(:id).size
+Place.order_by_distance(lat: 40.75, lon: -73.98).count(:id)
+```
+
+`within_bbox`:
+
+- A point on the edge of the box matches. A NULL geometry never matches.
+- A line or polygon matches by its real shape, not by its bounding box.
+- A box with zero width or zero height raises.
+- The box does not cross the antimeridian. A `min_lon` greater than
+  `max_lon` gives the same box as the two values swapped. So `170` to `-170`
+  covers the 340 degrees through longitude 0. Use two boxes:
+
+```ruby
+Place.within_bbox(min_lon: 170, min_lat: -10, max_lon: 180, max_lat: 10)
+  .or(Place.within_bbox(min_lon: -180, min_lat: -10, max_lon: -170, max_lat: 10))
+```
+
+`within_distance` misses points on the other side of the antimeridian.
+`ST_Distance` measures across it, so compare the distance instead:
+
+```ruby
+Place.where("ST_Distance(geom, ST_Point(179.0, 0.0)) <= 300000")
+```
+
+Both antimeridian queries read every row and use no spatial index. NodeDB
+uses the index only for one `ST_DWithin` or `ST_Intersects` call, alone or
+under `AND`.
+
+## Without a geometry column: document_strict + Ruby haversine
+
+For plain lat/lon columns, compute the distance in Ruby. `near` loads every
+row, so use it for small collections:
 
 ```ruby
 create_document_strict :locations do |t|
@@ -89,7 +142,3 @@ class Location < ApplicationRecord
   end
 end
 ```
-
-Typed scalar columns round-trip correctly on `engine: :spatial` too, so
-the schema can carry `geom` alongside `lat`/`lon` and switch to the
-predicate helpers when upstream lands the read-side functions.

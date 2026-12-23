@@ -19,9 +19,17 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   collections. For `default`, which NodeDB does not drop, these tasks raise
   and delete nothing there. Run `db:purge`, then `db:schema:load`, to
   rebuild it.
+- Requires `nodedb-ruby >= 0.1.0.alpha.21`. On older releases, every load of
+  a `within_bbox` relation raises.
 
 ### Fixed
 
+- `Spatial.within_bbox` loads. Before, every load raised, because NodeDB has
+  no `&&` operator. The filter is now `ST_Intersects`. A point on the edge of
+  the box matches. A line or polygon matches by its real shape, not by its
+  bounding box, so the result can hold fewer rows than PostGIS `&&`.
+  `.count` and `.distinct` on the relation still raise in NodeDB. Use
+  `.pluck(:id).size` to count. `docs/spatial.md` lists the limits.
 - The helpers of `Vector`, `FullTextSearch`, `Graph`, `Spatial`, `Bitemporal`
   and `KV` use `with_connection`. A call on a thread with no leased
   connection returns its connection to the pool. Before, a call held the
