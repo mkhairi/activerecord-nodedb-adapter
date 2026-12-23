@@ -25,6 +25,15 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ### Fixed
 
+- `indexes` reports btree indexes. Before, it returned `[]`, so
+  `index_exists?` was false and `remove_index` by column raised.
+- `remove_index` by name sends the bare name. Before, NodeDB rejected the
+  quoted one. A name that NodeDB cannot take bare raises `ArgumentError`.
+- `schema.rb` keeps btree and fulltext indexes, and comments the others.
+  Before, a database built by `db:schema:load` had no unique constraint. The
+  next `db:migrate` adds index lines to `schema.rb`.
+- A uniqueness validator skips its query for an unchanged value that a
+  unique index covers, as Rails does on PostgreSQL.
 - A column DEFAULT now reaches the model. With `partial_inserts` false, the
   Rails default, an INSERT sent NULL for every column the caller did not
   set. A nullable column stored NULL in place of its default, and a NOT NULL

@@ -366,8 +366,8 @@ module ActiveRecord
         nil
       end
 
-      # AR's data-source existence check queries pg_class, which the
-      # native protocol's SQL engine doesn't expose. Probe with NodeDB's
+      # AR's data-source existence check queries pg_class, and the native
+      # protocol answers only flat reads of it. Probe with NodeDB's
       # DESCRIBE instead (cheap; errors when the collection is absent).
       def data_source_exists?(name)
         return super unless native_transport?
@@ -383,7 +383,7 @@ module ActiveRecord
       # evaluator (upstream commit 2330063a, post-v0.2.1) that does not
       # support the expression shapes AR's schema reflection emits
       # (joins, ANY(current_schemas(false)), ::regclass casts). Native
-      # protocol exposes no pg_* catalogs at all. On every transport,
+      # protocol answers flat reads such as pg_class by relname. On every transport,
       # provide NodeDB-native equivalents (DESCRIBE / SHOW COLLECTIONS)
       # or safe empties. Model attribute casting still works via the
       # overridden column_definitions. The primary key is `id` when the
@@ -411,8 +411,19 @@ module ActiveRecord
         nil
       end
 
+      # The btree indexes. NodeDB reports no WHERE predicate and no collation.
       def indexes(table_name)
-        []
+        rows = show_indexes(table_name).select { |row| row["type"] == "btree" }
+        return [] if rows.empty?
+
+        unique = unique_index_names(table_name, rows.map { |row| row["index_name"] })
+        rows.map do |row|
+          # A field that is not one plain column, such as `$.a.b`, stays as
+          # reported: a String is an expression to Rails.
+          columns = row["fields"][/\A\$\.([^.\[\]]+)\z/, 1]
+          IndexDefinition.new(table_name.to_s, row["index_name"], unique.include?(row["index_name"]),
+            columns ? [columns] : row["fields"])
+        end
       end
 
       def foreign_keys(table_name)
@@ -457,6 +468,32 @@ module ActiveRecord
       end
 
       private
+
+      # pg_constraint lists the unique indexes. A superuser also sees those of
+      # other tenants, so match the table's oid. pg_class lists a same-named
+      # table of another tenant too, with nothing to tell the two apart: answer
+      # only when all of them agree.
+      def unique_index_names(table_name, names)
+        relname = PostgreSQL::Utils.extract_schema_qualified_name(table_name.to_s).identifier
+        oids = query("SELECT oid FROM pg_class WHERE relname = #{quote(relname)}", "SCHEMA")
+          .map { |row| row[0].to_s }
+        holders = query("SELECT conname, conrelid FROM pg_constraint WHERE contype = 'u'", "SCHEMA")
+          .filter_map { |name, oid| name.to_s if oids.include?(oid.to_s) }
+
+        names.select do |name|
+          count = holders.count(name)
+          next false if count == 0 && oids.any?
+          next true if count == oids.size && oids.any?
+
+          hint = if oids.size > 1
+            "Connect as a user of one tenant."
+          else
+            "A table created in an open transaction is listed after COMMIT."
+          end
+          raise ActiveRecordError, "cannot tell whether index #{name.inspect} on #{table_name.inspect} " \
+            "is unique: pg_class lists #{oids.size} tables of that name. #{hint}"
+        end
+      end
 
       # Reconnect must also go through the native shim, otherwise AR's
       # connect/reconnect path would PG.connect to the native port.

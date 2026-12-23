@@ -1,0 +1,438 @@
+require "spec_helper"
+
+RSpec.describe "Index reflection", :integration do
+  def self.connect(transport)
+    uri = URI.parse(NodedbHelper::NODEDB_URL)
+    ActiveRecord::Base.establish_connection(
+      adapter: "nodedb", host: uri.host,
+      port: (transport == "native") ? NodedbHelper::NATIVE_PORT : (uri.port || 6432),
+      database: NodedbHelper::NODEDB_DATABASE, username: uri.user, password: uri.password, transport: transport
+    )
+  end
+
+  %w[pg native].each do |transport|
+    context "over #{transport}" do
+      before(:all) do
+        next unless NODEDB_AVAILABLE
+
+        self.class.parent_groups[1].connect(transport)
+      end
+
+      after(:all) { NodedbHelper.connect! if NODEDB_AVAILABLE }
+
+      let(:conn) { ActiveRecord::Base.connection }
+      let(:suffix) { SecureRandom.hex(4) }
+      let(:table) { "kept_dump_ix_ix_#{suffix}" }
+      let(:model) do
+        t = table
+        Class.new(ActiveRecord::Base) do
+          self.table_name = t
+          self.primary_key = "id"
+          def self.name = "IndexedRow"
+        end
+      end
+
+      def create_strict(name)
+        conn.create_collection(name, engine: :document_strict) do |t|
+          t.column :id, "TEXT PRIMARY KEY"
+          t.text :a
+          t.text :b
+        end
+      end
+
+      def purge(name)
+        conn.execute("DROP COLLECTION #{conn.quote_table_name(name)} PURGE")
+      rescue ActiveRecord::StatementInvalid
+        nil
+      end
+
+      def reflected(name)
+        conn.indexes(name).map { |i| [i.name, i.columns, i.unique] }.sort_by(&:first)
+      end
+
+      def names(name)
+        conn.show_indexes(name).map { |r| r["index_name"] }.sort
+      end
+
+      def queries
+        seen = []
+        subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, payload| seen << payload }
+        yield
+        seen
+      ensure
+        ActiveSupport::Notifications.unsubscribe(subscriber)
+      end
+
+      def dump
+        stream = StringIO.new
+        conn.create_schema_dumper({}).dump(stream)
+        stream.string
+      end
+
+      def section(name)
+        dump[/^  create_document_strict "#{name}".*?\n\n/m]
+      end
+
+      before { create_strict(table) }
+      after { purge(table) }
+
+      it "R1 reports each btree index with its column and unique flag, under SCHEMA" do
+        conn.add_index(table, :a, name: "a_#{suffix}")
+        conn.add_index(table, :b, name: "b_#{suffix}", unique: true)
+        conn.create_fulltext_index("ft_#{suffix}", on: table, column: "a")
+
+        indexes = nil
+        seen = queries { indexes = conn.indexes(table) }
+
+        expect(indexes).to all(be_a(ActiveRecord::ConnectionAdapters::IndexDefinition))
+        expect(reflected(table)).to eq([["a_#{suffix}", ["a"], false], ["b_#{suffix}", ["b"], true]])
+        expect(seen.map { |p| p[:name] }.uniq).to eq(["SCHEMA"])
+      end
+
+      it "R1 skips pg_constraint when the table has no btree index" do
+        seen = queries { expect(conn.indexes(table)).to eq([]) }
+
+        expect(seen.map { |p| p[:sql] }).to contain_exactly(start_with("SHOW INDEXES ON"))
+      end
+
+      it "R1 reads the indexes of a mixed-case collection" do
+        mixed = "kept_dump_ix_Mix_#{suffix}"
+        create_strict(conn.quote_table_name(mixed))
+        conn.add_index(mixed, :a, name: "mix_#{suffix}", unique: true)
+
+        expect(reflected(mixed)).to eq([["mix_#{suffix}", ["a"], true]])
+      ensure
+        purge(mixed)
+      end
+
+      it "R1 reads the indexes of a name that was soft-dropped and created again" do
+        conn.add_index(table, :a, name: "a_#{suffix}", unique: true)
+        conn.drop_collection(table)
+        create_strict(table)
+        conn.add_index(table, :a, name: "a_#{suffix}", unique: true)
+
+        expect(reflected(table)).to eq([["a_#{suffix}", ["a"], true]])
+      end
+
+      it "R1 reads and dumps the index of a KV collection" do
+        kv = "kept_dump_ix_kv_#{suffix}"
+        conn.create_kv(kv, id: false) do |t|
+          t.column :k, "TEXT PRIMARY KEY"
+          t.text :a
+        end
+        conn.add_index(kv, :a, name: "kv_#{suffix}")
+
+        expect(reflected(kv)).to eq([["kv_#{suffix}", ["a"], false]])
+        expect(dump[/^  create_kv "#{kv}".*?\n\n/m]).to include(%(add_index "#{kv}", ["a"], name: "kv_#{suffix}"\n))
+      ensure
+        purge(kv)
+      end
+
+      it "R1 takes a Symbol and a quoted mixed-case table name" do
+        mixed = "kept_dump_ix_Quoted_#{suffix}"
+        create_strict(conn.quote_table_name(mixed))
+        conn.add_index(mixed, :a, name: "q_#{suffix}", unique: true)
+        conn.add_index(table, :a, name: "s_#{suffix}", unique: true)
+
+        expect(reflected(table.to_sym)).to eq([["s_#{suffix}", ["a"], true]])
+        expect(reflected(conn.quote_table_name(mixed))).to eq([["q_#{suffix}", ["a"], true]])
+      ensure
+        purge(mixed)
+      end
+
+      it "R1 inside a transaction, reads new indexes but only committed unique flags" do
+        conn.add_index(table, :b, name: "was_#{suffix}", unique: true)
+        conn.transaction do
+          expect(reflected(table)).to eq([["was_#{suffix}", ["b"], true]])
+          conn.add_index(table, :a, name: "new_#{suffix}", unique: true)
+          conn.remove_index(table, name: "was_#{suffix}")
+          conn.add_index(table, :b, name: "was_#{suffix}")
+
+          expect(conn.index_exists?(table, :a)).to be(true)
+          # Both wrong until COMMIT: pg_constraint does not see the open transaction.
+          expect(reflected(table)).to eq([["new_#{suffix}", ["a"], false], ["was_#{suffix}", ["b"], true]])
+
+          conn.remove_index(table, :a)
+          expect(names(table)).to eq(["was_#{suffix}"])
+        end
+
+        expect(reflected(table)).to eq([["was_#{suffix}", ["b"], false]])
+      end
+
+      it "R1 inside a transaction, cannot read the indexes of a table created there" do
+        fresh = "kept_dump_ix_tx_#{suffix}"
+        conn.transaction do
+          create_strict(fresh)
+          conn.add_index(fresh, :a, name: "tx_#{suffix}", unique: true)
+
+          expect { conn.index_exists?(fresh, :a) }
+            .to raise_error(ActiveRecord::ActiveRecordError, /0 tables of that name. A table created in an open transaction/)
+        end
+
+        expect(reflected(fresh)).to eq([["tx_#{suffix}", ["a"], true]])
+      ensure
+        purge(fresh)
+      end
+
+      it "R1 does not take another tenant's unique index for this table's" do
+        uri = URI.parse(NodedbHelper::NODEDB_URL)
+        begin
+          conn.show_tenant("spec_tenant")
+        rescue ActiveRecord::StatementInvalid
+          conn.execute("CREATE TENANT spec_tenant")
+          conn.execute("CREATE USER t_spec_tenant PASSWORD 'spec-tenant-pw-1' TENANT spec_tenant")
+          conn.execute("GRANT tenant_admin TO t_spec_tenant")
+        end
+        tenant = PG.connect(host: uri.host, port: uri.port || 6432, dbname: NodedbHelper::NODEDB_DATABASE,
+          user: "t_spec_tenant", password: "spec-tenant-pw-1")
+        other = "kept_dump_ix_ten_#{suffix}"
+        tenant.exec("CREATE COLLECTION #{other} (id TEXT PRIMARY KEY, a TEXT) WITH (engine='document_strict')")
+        tenant.exec("CREATE UNIQUE INDEX dup_#{suffix} ON #{other} (a)")
+        conn.add_index(table, :a, name: "dup_#{suffix}")
+
+        expect(reflected(table)).to eq([["dup_#{suffix}", ["a"], false]])
+
+        # A same-named table: the catalogs cannot say which unique entry is ours.
+        ambiguous = /cannot tell whether index "dup_#{suffix}".*Connect as a user of one tenant\./
+        tenant.exec("CREATE COLLECTION #{table} (id TEXT PRIMARY KEY, a TEXT) WITH (engine='document_strict')")
+        expect(reflected(table)).to eq([["dup_#{suffix}", ["a"], false]]) # neither unique
+
+        tenant.exec("DROP INDEX dup_#{suffix}")
+        tenant.exec("CREATE UNIQUE INDEX dup_#{suffix} ON #{table} (a)")
+        expect { conn.indexes(table) }.to raise_error(ActiveRecord::ActiveRecordError, ambiguous) # theirs only
+
+        # The remedy: the tenant's own session sees one table.
+        stub_const("TenantRecord", Class.new(ActiveRecord::Base) { self.abstract_class = true })
+        TenantRecord.establish_connection(
+          conn.pool.db_config.configuration_hash.merge(username: "t_spec_tenant", password: "spec-tenant-pw-1")
+        )
+        begin
+          expect(TenantRecord.connection.indexes(table).map { |i| [i.name, i.unique] }).to eq([["dup_#{suffix}", true]])
+        ensure
+          TenantRecord.remove_connection
+        end
+
+        conn.remove_index(table, name: "dup_#{suffix}")
+        conn.add_index(table, :a, name: "dup_#{suffix}", unique: true)
+        expect(reflected(table)).to eq([["dup_#{suffix}", ["a"], true]]) # both unique
+
+        tenant.exec("DROP INDEX dup_#{suffix}")
+        expect { conn.indexes(table) }.to raise_error(ActiveRecord::ActiveRecordError, ambiguous) # ours only
+      ensure
+        if tenant
+          [other, table].each do |name|
+            tenant.exec("DROP COLLECTION #{name} PURGE")
+          rescue PG::Error
+            nil
+          end
+          tenant.close
+        end
+      end
+
+      it "R2 lets a pg_constraint error out" do
+        conn.add_index(table, :a, unique: true)
+        allow(conn).to receive(:query).and_call_original
+        allow(conn).to receive(:query).with(/pg_constraint/, "SCHEMA").and_raise(ActiveRecord::StatementInvalid, "catalog down")
+
+        expect { conn.indexes(table) }.to raise_error(ActiveRecord::StatementInvalid, "catalog down")
+      end
+
+      it "R3 returns [] for a missing table and raises other errors" do
+        expect(conn.indexes("kept_dump_ix_nope_#{suffix}")).to eq([])
+        expect { conn.indexes("a.b") }.to raise_error(ActiveRecord::StatementInvalid)
+      end
+
+      it "R4 returns a nested field as an expression and leaves it out of the dump" do
+        conn.execute(%(CREATE UNIQUE INDEX nest_#{suffix} ON #{table} ("a.b")))
+
+        expect(reflected(table)).to eq([["nest_#{suffix}", "$.a.b", true]])
+        expect(section(table)).to include(
+          %(# unique btree index "nest_#{suffix}" on "#{table}" ("$.a.b") is not dumped)
+        )
+        expect(section(table)).not_to match(/^\s*add_index/)
+      end
+
+      it "R5 removes by column, by name, and with if_exists" do
+        conn.add_index(table, :a)
+        conn.add_index(table, :b, name: "b_#{suffix}", unique: true)
+
+        conn.remove_index(table, :a)
+        conn.remove_index(table, name: "b_#{suffix}")
+        expect(names(table)).to eq([])
+
+        conn.add_index(table, :a)
+        conn.remove_index(table, :a, if_exists: true)
+        conn.remove_index(table, :a, if_exists: true)
+        conn.remove_index(table, name: "gone_#{suffix}", if_exists: true)
+        expect(names(table)).to eq([])
+      end
+
+      it "R5 removes a fulltext index by name with if_exists" do
+        conn.create_fulltext_index("ft_#{suffix}", on: table, column: "a")
+
+        conn.remove_index(table, name: "ft_#{suffix}", if_exists: true)
+
+        expect(names(table)).to eq([])
+      end
+
+      it "R5 drops a mixed-case name in its own letter case" do
+        conn.add_index(table, :a, name: "Ix_#{suffix}")
+        conn.add_index(table, :b, name: "ix_#{suffix}")
+
+        conn.remove_index(table, name: "Ix_#{suffix}")
+
+        expect(names(table)).to eq(["ix_#{suffix}"])
+      end
+
+      it "R5 refuses a name it cannot send bare, and sends no SQL for it" do
+        ["has space_#{suffix}", "x_#{suffix}; DROP COLLECTION #{table}", "has-dash_#{suffix}", %(q"#{suffix}), "if"].each do |bad|
+          seen = queries do
+            expect { conn.remove_index(table, name: bad) }
+              .to raise_error(ArgumentError, /cannot drop index #{Regexp.escape(bad.inspect)}/)
+          end
+          expect(seen.map { |p| p[:sql] }.grep(/\ADROP/)).to eq([])
+        end
+      end
+
+      it "R5 recovers from a failed unique add_index" do
+        conn.execute("INSERT INTO #{table} (id, a) VALUES ('1', 'x')")
+        conn.execute("INSERT INTO #{table} (id, a) VALUES ('2', 'x')")
+        name = "u_#{suffix}"
+        expect { conn.add_index(table, :a, unique: true, name: name) }.to raise_error(ActiveRecord::RecordNotUnique)
+
+        conn.remove_index(table, name: name)
+        conn.execute("DELETE FROM #{table} WHERE id = '2'")
+        conn.add_index(table, :a, unique: true, name: name)
+
+        expect { conn.execute("INSERT INTO #{table} (id, a) VALUES ('3', 'x')") }.to raise_error(ActiveRecord::RecordNotUnique)
+      end
+
+      it "R6 answers index_exists?, index_name_exists? and add_index(if_not_exists:)" do
+        expect(conn.index_exists?(table, :a)).to be(false)
+        conn.add_index(table, :a, name: "a_#{suffix}")
+
+        expect(conn.index_exists?(table, :a)).to be(true)
+        expect(conn.index_exists?(table, :a, unique: true)).to be(false)
+        expect(conn.index_exists?(table, :b)).to be(false)
+        expect(conn.index_name_exists?(table, "a_#{suffix}")).to be(true)
+        expect(conn.index_name_exists?(table, "b_#{suffix}")).to be(false)
+        conn.add_index(table, :a, name: "a_#{suffix}", if_not_exists: true)
+        expect(names(table)).to eq(["a_#{suffix}"])
+      end
+
+      it "R7 dumps indexes in name order, and a reload enforces uniqueness" do
+        conn.add_index(table, :b, name: "z_#{suffix}", unique: true)
+        conn.create_fulltext_index("f_#{suffix}", on: table, column: "a")
+        conn.add_index(table, :a, name: "a_#{suffix}")
+
+        dumped = section(table)
+        expect(dumped.lines.map(&:strip).grep(/index/)).to eq([
+          %(add_index "#{table}", ["a"], name: "a_#{suffix}"),
+          %(create_fulltext_index "f_#{suffix}", on: "#{table}", column: "a"),
+          %(add_index "#{table}", ["b"], name: "z_#{suffix}", unique: true)
+        ])
+
+        purge(table)
+        conn.instance_eval(dumped)
+
+        expect(section(table)).to eq(dumped)
+        conn.execute("INSERT INTO #{table} (id, b) VALUES ('1', 'x')")
+        expect { conn.execute("INSERT INTO #{table} (id, b) VALUES ('2', 'x')") }.to raise_error(ActiveRecord::RecordNotUnique)
+      end
+
+      it "R7 writes a comment for a btree index of a mixed-case table, and the dump loads" do
+        # The dump reaches a mixed-case collection only beside a lower-case twin.
+        mixed = "kept_dump_ix_Tw_#{suffix}"
+        create_strict(conn.quote_table_name(mixed))
+        create_strict(mixed.downcase)
+        conn.add_index(mixed, :a, name: "tw_#{suffix}")
+
+        dumped = section(mixed)
+
+        expect(dumped).to include(%(# btree index "tw_#{suffix}" on "#{mixed}" ("$.a") is not dumped))
+        purge(mixed)
+        purge(mixed.downcase)
+        expect { conn.instance_eval(dumped) }.not_to raise_error
+      ensure
+        purge(mixed)
+        purge(mixed.downcase)
+      end
+
+      it "R7 writes a comment for an index it cannot recreate, and the dump loads" do
+        conn.execute("CREATE COLLECTION #{table}_v (id TEXT PRIMARY KEY, t TEXT, emb VECTOR(3)) WITH (engine='document_strict')")
+        conn.create_vector_index("vec_#{suffix}", on: "#{table}_v", column: "emb", dim: 3, metric: :l2)
+        conn.execute(%(CREATE FULLTEXT INDEX "Ft_#{suffix}" ON #{table}_v (t)))
+        conn.execute("CREATE SEARCH INDEX sr_#{suffix} ON #{table}_v FIELDS t, id")
+        conn.execute("CREATE SPARSE INDEX sp_#{suffix} ON #{table}_v (s)")
+
+        dumped = section("#{table}_v")
+
+        expect(dumped).to include(%(# vector index "vec_#{suffix}" on "#{table}_v" ("emb") is not dumped))
+        expect(dumped).to include("After a schema load, run:")
+        expect(dumped).to include(%(#   create_vector_index "vec_#{suffix}", on: "#{table}_v", column: "emb", dim: ..., metric: ...))
+        expect(dumped).to include(%(# fulltext index "Ft_#{suffix}"), %(# fulltext index "sr_#{suffix}"), %(# sparse index "sp_#{suffix}"))
+        expect(dumped).not_to match(/^\s*create_(vector|fulltext)_index/)
+        purge("#{table}_v")
+        expect { conn.instance_eval(dumped) }.not_to raise_error
+      ensure
+        purge("#{table}_v")
+      end
+
+      it "R8 dumps a collection without CREATE INDEX support as before" do
+        col = "kept_dump_ix_col_#{suffix}"
+        conn.create_columnar(col, id: false) { |t| t.column :v, "INT" }
+
+        expect(conn.indexes(col)).to eq([])
+        expect(dump[/^  create_columnar "#{col}".*?\n\n/m]).to eq(
+          %(  create_columnar "#{col}" do |t|\n    t.column :v, "INT"\n  end\n\n)
+        )
+      ensure
+        purge(col)
+      end
+
+      it "R9 keeps insert_all and upsert_all without unique_by as before" do
+        conn.add_index(table, :a, unique: true)
+
+        model.insert_all([{id: "1", a: "x", b: "one"}])
+        model.insert_all([{id: "1", a: "y", b: "two"}])
+        model.upsert_all([{id: "1", a: "x", b: "three"}])
+
+        expect(model.order(:id).pluck(:id, :a, :b)).to eq([["1", "x", "three"]])
+        expect { model.insert_all([{id: "2", a: "x"}]) }.to raise_error(ActiveRecord::RecordNotUnique)
+        expect { model.upsert_all([{id: "2", a: "x"}]) }.to raise_error(ActiveRecord::RecordNotUnique)
+      end
+
+      it "R9 lets NodeDB reject unique_by on a column that is not the key" do
+        conn.add_index(table, :a, unique: true)
+
+        %i[insert_all upsert_all].each do |write|
+          expect { model.public_send(write, [{id: "1", a: "x"}], unique_by: :a) }.to raise_error do |error|
+            expect(error.class).to eq(ActiveRecord::StatementInvalid)
+            expect(error.message).to match(/ON CONFLICT/i)
+          end
+        end
+      end
+
+      it "R10 rejects duplicates on create and update, and skips the query for an unchanged value" do
+        conn.add_index(table, :a, unique: true)
+        model.validates_uniqueness_of(:a)
+        first = model.create!(id: "1", a: "x")
+        second = model.create!(id: "2", a: "y")
+
+        dup = model.new(id: "3", a: "x")
+        expect(dup.save).to be(false)
+        expect(dup.errors[:a]).to eq(["has already been taken"])
+        expect(second.update(a: "x")).to be(false)
+        expect(second.errors[:a]).to eq(["has already been taken"])
+
+        validator_queries = lambda do |record|
+          queries { expect(record.valid?).to be(true) }.map { |p| p[:sql] }.grep(/\ASELECT 1 AS one/)
+        end
+        first.b = "changed"
+        expect(validator_queries.call(first)).to eq([])
+        first.a = "z"
+        expect(validator_queries.call(first).size).to eq(1) # the pattern matches the query
+      end
+    end
+  end
+end

@@ -9,7 +9,9 @@ comments). This list tracks the **latest upstream
 only** — resolved issues are pruned (git history and the CHANGELOG
 keep the record).
 
-Last retested: **2026-12-18** (nodedb 0.7.1). Upstream `main` at
+Last retested: **2026-12-23** (nodedb 0.7.2, `8cd9ba422`). The full suite
+passed on it. The notes below name the older builds of each entry's own
+retest. Upstream `main` at
 `8fd197474` fixes BUG-097 and BUG-098. `7e636b3ff` fixed BUG-095, so its
 note is pruned. `cab3268e4` fixed
 BUG-092 and BUG-094. `05905cb68` fixed BUG-086, BUG-090, BUG-091 and
@@ -63,6 +65,37 @@ You write idiomatic AR; the adapter swallows the workaround:
 
 ## Requires user awareness
 
+- **`schema.rb` does not hold every index** — it holds `add_index` for
+  btree indexes of a lower-case table, and `create_fulltext_index` for
+  lower-case, one-column fulltext indexes. Vector, sparse, spatial and sorted
+  indexes get a comment line only. `db:migrate` on an empty database loads
+  `schema.rb` and marks its migrations as run, so a `create_*` call in a
+  migration does not run there. Run these calls from `db/seeds.rb` or a setup
+  task. A btree index on a nested field such as `$.a.b` gets a comment line
+  too. A mixed-case collection is not in `schema.rb` at all.
+- **`WHERE` predicates and `COLLATE NOCASE` are lost** — NodeDB reports
+  neither. A partial unique index reloads as a full one, so a reload can
+  reject rows.
+- **Multi-column indexes and `rename_index`** — NodeDB rejects both.
+- **After a failed `add_index(unique: true)`** — NodeDB keeps the index
+  listed as unique and does not enforce it. Run `remove_index`, remove the
+  duplicates, and add the index again.
+- **`remove_index` takes plain names only** — letters, digits, `_` and `$`,
+  and not the word `if`. Another name raises `ArgumentError`.
+- **`upsert_all` and `insert_all` with `unique_by:`** — NodeDB rejects a
+  conflict target other than the primary key.
+- **A superuser with tenants** — NodeDB shows a superuser the unique indexes
+  of every tenant. `indexes` raises when another tenant holds a table of the
+  same name, and a btree index name of your table is unique in some of those
+  tables and not in all. The same error reaches a `schema.rb` dump,
+  `index_exists?`, `remove_index` by column, `insert_all`, `upsert_all` and a
+  uniqueness validation on update. Connect as a user of one tenant.
+- **Index reflection inside a transaction** — `SHOW INDEXES` sees uncommitted
+  DDL, `pg_constraint` and `pg_class` do not. This includes a migration.
+  Until COMMIT, a new unique index reports `unique: false`. A unique name
+  that you drop and add again as non-unique still reports `true`. For a
+  table created in the transaction, `indexes` raises when it has a btree
+  index. Call `disable_ddl_transaction!` in a migration that reads indexes.
 - **Timeseries columns must be declared** —
   `create_collection(engine: :timeseries)` declares only `timestamp` and
   `value`, and NodeDB rejects any other column with `42703`. Use

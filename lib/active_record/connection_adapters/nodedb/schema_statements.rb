@@ -161,6 +161,37 @@ module ActiveRecord
           execute_nodedb(sql)
         end
 
+        # DROP INDEX takes a bare name in its own letter case, and no quotes.
+        PLAIN_INDEX_NAME = /\A[A-Za-z_][A-Za-z0-9_$]*\z/
+
+        # Every index of every type, as SHOW INDEXES reports it. A missing
+        # collection has none.
+        def show_indexes(table_name) # :nodoc:
+          select_all("SHOW INDEXES ON #{quote_table_name(table_name)}", "SCHEMA").to_a
+        end
+
+        def index_name_exists?(table_name, index_name)
+          show_indexes(table_name).any? { |row| row["index_name"] == index_name.to_s }
+        end
+
+        def remove_index(table_name, column_name = nil, **options)
+          if options[:if_exists]
+            # A name alone can belong to a fulltext or vector index, which
+            # `indexes` does not list.
+            by_name = column_name.nil? && options[:column].nil? && options[:name]
+            return unless by_name ? index_name_exists?(table_name, options[:name]) : index_exists?(table_name, column_name, **options)
+          end
+
+          name = index_name_for_remove(table_name.to_s, column_name, options.except(:if_exists)).to_s
+          # `DROP INDEX if` is a syntax error that does not name the index.
+          if !PLAIN_INDEX_NAME.match?(name) || name.casecmp?("if")
+            raise ArgumentError, "NodeDB cannot drop index #{name.inspect} on #{table_name}: " \
+              "DROP INDEX takes only a plain unquoted name"
+          end
+
+          execute_nodedb("DROP INDEX #{name}")
+        end
+
         # List all collections in the current database.
         def collections
           execute_nodedb(NodeDB::SQL::Collection.show).map { |r| r["name"] }
