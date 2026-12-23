@@ -27,10 +27,18 @@ RSpec.describe NodeDB::KV, :integration do
     model.kv_set("old", "v2", ttl: 1)
     model.kv_set("new", "v1", ttl: 1)
     model.kv_set("kept", "v1")
+    model.kv_set("long", "v1")
+    model.kv_set("long", "v2", ttl: 3600)
 
-    expect(model.kv_get("old")).to eq("v2")
-    sleep 3
-    expect([model.kv_get("old"), model.kv_get("new"), model.kv_get("kept")]).to eq([nil, nil, "v1"])
+    # The 1-second keys can expire before a slow read, so only "long" shows
+    # the overwritten value.
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10
+    values = %w[old new kept long].map { |key| model.kv_get(key) }
+    while values.compact.size > 2 && Process.clock_gettime(Process::CLOCK_MONOTONIC) < deadline
+      sleep 0.5
+      values = %w[old new kept long].map { |key| model.kv_get(key) }
+    end
+    expect(values).to eq([nil, nil, "v1", "v2"])
   end
 
   it "kv_set rejects a ttl that is not a positive integer" do
