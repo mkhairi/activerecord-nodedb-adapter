@@ -128,6 +128,52 @@ RSpec.describe "Index reflection", :integration do
         purge(kv)
       end
 
+      it "R1 takes a Symbol and a quoted mixed-case table name" do
+        mixed = "kept_dump_ix_Quoted_#{suffix}"
+        create_strict(conn.quote_table_name(mixed))
+        conn.add_index(mixed, :a, name: "q_#{suffix}", unique: true)
+        conn.add_index(table, :a, name: "s_#{suffix}", unique: true)
+
+        expect(reflected(table.to_sym)).to eq([["s_#{suffix}", ["a"], true]])
+        expect(reflected(conn.quote_table_name(mixed))).to eq([["q_#{suffix}", ["a"], true]])
+      ensure
+        purge(mixed)
+      end
+
+      it "R1 inside a transaction, reads new indexes but only committed unique flags" do
+        conn.add_index(table, :b, name: "was_#{suffix}", unique: true)
+        conn.transaction do
+          expect(reflected(table)).to eq([["was_#{suffix}", ["b"], true]])
+          conn.add_index(table, :a, name: "new_#{suffix}", unique: true)
+          conn.remove_index(table, name: "was_#{suffix}")
+          conn.add_index(table, :b, name: "was_#{suffix}")
+
+          expect(conn.index_exists?(table, :a)).to be(true)
+          # Both wrong until COMMIT: pg_constraint does not see the open transaction.
+          expect(reflected(table)).to eq([["new_#{suffix}", ["a"], false], ["was_#{suffix}", ["b"], true]])
+
+          conn.remove_index(table, :a)
+          expect(names(table)).to eq(["was_#{suffix}"])
+        end
+
+        expect(reflected(table)).to eq([["was_#{suffix}", ["b"], false]])
+      end
+
+      it "R1 inside a transaction, cannot read the indexes of a table created there" do
+        fresh = "kept_dump_ix_tx_#{suffix}"
+        conn.transaction do
+          create_strict(fresh)
+          conn.add_index(fresh, :a, name: "tx_#{suffix}", unique: true)
+
+          expect { conn.index_exists?(fresh, :a) }
+            .to raise_error(ActiveRecord::ActiveRecordError, /0 tables of that name. A table created in an open transaction/)
+        end
+
+        expect(reflected(fresh)).to eq([["tx_#{suffix}", ["a"], true]])
+      ensure
+        purge(fresh)
+      end
+
       it "R1 does not take another tenant's unique index for this table's" do
         uri = URI.parse(NodedbHelper::NODEDB_URL)
         begin
@@ -137,7 +183,8 @@ RSpec.describe "Index reflection", :integration do
           conn.execute("CREATE USER t_spec_tenant PASSWORD 'spec-tenant-pw-1' TENANT spec_tenant")
           conn.execute("GRANT tenant_admin TO t_spec_tenant")
         end
-        tenant = PG.connect(host: uri.host, port: uri.port, dbname: "default", user: "t_spec_tenant", password: "spec-tenant-pw-1")
+        tenant = PG.connect(host: uri.host, port: uri.port || 6432, dbname: NodedbHelper::NODEDB_DATABASE,
+          user: "t_spec_tenant", password: "spec-tenant-pw-1")
         other = "kept_dump_ix_ten_#{suffix}"
         tenant.exec("CREATE COLLECTION #{other} (id TEXT PRIMARY KEY, a TEXT) WITH (engine='document_strict')")
         tenant.exec("CREATE UNIQUE INDEX dup_#{suffix} ON #{other} (a)")
@@ -146,13 +193,24 @@ RSpec.describe "Index reflection", :integration do
         expect(reflected(table)).to eq([["dup_#{suffix}", ["a"], false]])
 
         # A same-named table: the catalogs cannot say which unique entry is ours.
-        ambiguous = /cannot tell whether index "dup_#{suffix}"/
+        ambiguous = /cannot tell whether index "dup_#{suffix}".*Connect as a user of one tenant\./
         tenant.exec("CREATE COLLECTION #{table} (id TEXT PRIMARY KEY, a TEXT) WITH (engine='document_strict')")
         expect(reflected(table)).to eq([["dup_#{suffix}", ["a"], false]]) # neither unique
 
         tenant.exec("DROP INDEX dup_#{suffix}")
         tenant.exec("CREATE UNIQUE INDEX dup_#{suffix} ON #{table} (a)")
         expect { conn.indexes(table) }.to raise_error(ActiveRecord::ActiveRecordError, ambiguous) # theirs only
+
+        # The remedy: the tenant's own session sees one table.
+        stub_const("TenantRecord", Class.new(ActiveRecord::Base) { self.abstract_class = true })
+        TenantRecord.establish_connection(
+          conn.pool.db_config.configuration_hash.merge(username: "t_spec_tenant", password: "spec-tenant-pw-1")
+        )
+        begin
+          expect(TenantRecord.connection.indexes(table).map { |i| [i.name, i.unique] }).to eq([["dup_#{suffix}", true]])
+        ensure
+          TenantRecord.remove_connection
+        end
 
         conn.remove_index(table, name: "dup_#{suffix}")
         conn.add_index(table, :a, name: "dup_#{suffix}", unique: true)
@@ -282,6 +340,24 @@ RSpec.describe "Index reflection", :integration do
         expect { conn.execute("INSERT INTO #{table} (id, b) VALUES ('2', 'x')") }.to raise_error(ActiveRecord::RecordNotUnique)
       end
 
+      it "R7 writes a comment for a btree index of a mixed-case table, and the dump loads" do
+        # The dump reaches a mixed-case collection only beside a lower-case twin.
+        mixed = "kept_dump_ix_Tw_#{suffix}"
+        create_strict(conn.quote_table_name(mixed))
+        create_strict(mixed.downcase)
+        conn.add_index(mixed, :a, name: "tw_#{suffix}")
+
+        dumped = section(mixed)
+
+        expect(dumped).to include(%(# btree index "tw_#{suffix}" on "#{mixed}" ("$.a") is not dumped))
+        purge(mixed)
+        purge(mixed.downcase)
+        expect { conn.instance_eval(dumped) }.not_to raise_error
+      ensure
+        purge(mixed)
+        purge(mixed.downcase)
+      end
+
       it "R7 writes a comment for an index it cannot recreate, and the dump loads" do
         conn.execute("CREATE COLLECTION #{table}_v (id TEXT PRIMARY KEY, t TEXT, emb VECTOR(3)) WITH (engine='document_strict')")
         conn.create_vector_index("vec_#{suffix}", on: "#{table}_v", column: "emb", dim: 3, metric: :l2)
@@ -292,6 +368,7 @@ RSpec.describe "Index reflection", :integration do
         dumped = section("#{table}_v")
 
         expect(dumped).to include(%(# vector index "vec_#{suffix}" on "#{table}_v" ("emb") is not dumped))
+        expect(dumped).to include("After a schema load, run:")
         expect(dumped).to include(%(#   create_vector_index "vec_#{suffix}", on: "#{table}_v", column: "emb", dim: ..., metric: ...))
         expect(dumped).to include(%(# fulltext index "Ft_#{suffix}"), %(# fulltext index "sr_#{suffix}"), %(# sparse index "sp_#{suffix}"))
         expect(dumped).not_to match(/^\s*create_(vector|fulltext)_index/)
@@ -348,9 +425,13 @@ RSpec.describe "Index reflection", :integration do
         expect(second.update(a: "x")).to be(false)
         expect(second.errors[:a]).to eq(["has already been taken"])
 
+        validator_queries = lambda do |record|
+          queries { expect(record.valid?).to be(true) }.map { |p| p[:sql] }.grep(/\ASELECT 1 AS one/)
+        end
         first.b = "changed"
-        seen = queries { expect(first.valid?).to be(true) }
-        expect(seen.map { |p| p[:sql] }.grep(/\ASELECT 1 AS one/)).to eq([])
+        expect(validator_queries.call(first)).to eq([])
+        first.a = "z"
+        expect(validator_queries.call(first).size).to eq(1) # the pattern matches the query
       end
     end
   end

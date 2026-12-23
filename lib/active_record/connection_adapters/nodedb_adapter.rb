@@ -366,8 +366,8 @@ module ActiveRecord
         nil
       end
 
-      # AR's data-source existence check queries pg_class, which the
-      # native protocol's SQL engine doesn't expose. Probe with NodeDB's
+      # AR's data-source existence check queries pg_class, and the native
+      # protocol answers only flat reads of it. Probe with NodeDB's
       # DESCRIBE instead (cheap; errors when the collection is absent).
       def data_source_exists?(name)
         return super unless native_transport?
@@ -383,7 +383,7 @@ module ActiveRecord
       # evaluator (upstream commit 2330063a, post-v0.2.1) that does not
       # support the expression shapes AR's schema reflection emits
       # (joins, ANY(current_schemas(false)), ::regclass casts). Native
-      # protocol exposes no pg_* catalogs at all. On every transport,
+      # protocol answers flat reads such as pg_class by relname. On every transport,
       # provide NodeDB-native equivalents (DESCRIBE / SHOW COLLECTIONS)
       # or safe empties. Model attribute casting still works via the
       # overridden column_definitions. The primary key is `id` when the
@@ -474,7 +474,8 @@ module ActiveRecord
       # table of another tenant too, with nothing to tell the two apart: answer
       # only when all of them agree.
       def unique_index_names(table_name, names)
-        oids = query("SELECT oid FROM pg_class WHERE relname = #{quote(table_name.to_s)}", "SCHEMA")
+        relname = PostgreSQL::Utils.extract_schema_qualified_name(table_name.to_s).identifier
+        oids = query("SELECT oid FROM pg_class WHERE relname = #{quote(relname)}", "SCHEMA")
           .map { |row| row[0].to_s }
         holders = query("SELECT conname, conrelid FROM pg_constraint WHERE contype = 'u'", "SCHEMA")
           .filter_map { |name, oid| name.to_s if oids.include?(oid.to_s) }
@@ -484,8 +485,13 @@ module ActiveRecord
           next false if count == 0 && oids.any?
           next true if count == oids.size && oids.any?
 
+          hint = if oids.size > 1
+            "Connect as a user of one tenant."
+          else
+            "A table created in an open transaction is listed after COMMIT."
+          end
           raise ActiveRecordError, "cannot tell whether index #{name.inspect} on #{table_name.inspect} " \
-            "is unique: pg_class lists #{oids.size} tables of that name"
+            "is unique: pg_class lists #{oids.size} tables of that name. #{hint}"
         end
       end
 

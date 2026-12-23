@@ -92,8 +92,9 @@ module ActiveRecord
         # Names a reload keeps as written when the DDL sends them unquoted.
         UNQUOTED_NAME = /\A[a-z_][a-z0-9_$]*\z/
 
-        # Every server value goes into schema.rb through #inspect, comments
-        # included, so none can break out of its line.
+        # Server names and fields go into schema.rb through #inspect, comments
+        # included, so none can break out of its line. The index type is
+        # written as reported.
         def dump_indexes(table, stream)
           btree = @connection.indexes(table).to_h { |index| [index.name, index] }
           @connection.show_indexes(table).sort_by { |row| row["index_name"] }.each do |row|
@@ -103,10 +104,11 @@ module ActiveRecord
             case type
             when "btree"
               index = btree.fetch(name)
-              if index.columns.is_a?(Array)
+              # create_collection sends the name bare, so a reload folds its case.
+              if index.columns.is_a?(Array) && UNQUOTED_NAME.match?(table)
                 stream.puts "  add_index #{table.inspect}, #{index_parts(index).join(", ")}"
               else
-                stream.puts "  # #{"unique " if index.unique}#{label} is not dumped: add_index cannot recreate this field."
+                stream.puts "  # #{"unique " if index.unique}#{label} is not dumped: add_index takes one plain column of a lower-case table."
               end
             when "fulltext"
               if [name, table, field].all? { |value| UNQUOTED_NAME.match?(value) }
@@ -115,7 +117,7 @@ module ActiveRecord
                 stream.puts "  # #{label} is not dumped: create_fulltext_index takes one column and lower-case names."
               end
             when "vector"
-              stream.puts "  # #{label} is not dumped: NodeDB does not report its metric. Keep this call in a migration:"
+              stream.puts "  # #{label} is not dumped: NodeDB does not report its metric. After a schema load, run:"
               stream.puts "  #   create_vector_index #{name.inspect}, on: #{table.inspect}, column: #{field.inspect}, dim: ..., metric: ..."
             else
               stream.puts "  # #{label} is not dumped."
