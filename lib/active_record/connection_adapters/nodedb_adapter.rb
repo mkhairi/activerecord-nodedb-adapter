@@ -411,8 +411,19 @@ module ActiveRecord
         nil
       end
 
+      # The btree indexes. NodeDB reports no WHERE predicate and no collation.
       def indexes(table_name)
-        []
+        rows = show_indexes(table_name).select { |row| row["type"] == "btree" }
+        return [] if rows.empty?
+
+        unique = unique_index_names(table_name, rows.map { |row| row["index_name"] })
+        rows.map do |row|
+          # A field that is not one plain column, such as `$.a.b`, stays as
+          # reported: a String is an expression to Rails.
+          columns = row["fields"][/\A\$\.([^.\[\]]+)\z/, 1]
+          IndexDefinition.new(table_name.to_s, row["index_name"], unique.include?(row["index_name"]),
+            columns ? [columns] : row["fields"])
+        end
       end
 
       def foreign_keys(table_name)
@@ -457,6 +468,26 @@ module ActiveRecord
       end
 
       private
+
+      # pg_constraint lists the unique indexes. A superuser also sees those of
+      # other tenants, so match the table's oid. pg_class lists a same-named
+      # table of another tenant too, with nothing to tell the two apart: answer
+      # only when all of them agree.
+      def unique_index_names(table_name, names)
+        oids = query("SELECT oid FROM pg_class WHERE relname = #{quote(table_name.to_s)}", "SCHEMA")
+          .map { |row| row[0].to_s }
+        holders = query("SELECT conname, conrelid FROM pg_constraint WHERE contype = 'u'", "SCHEMA")
+          .filter_map { |name, oid| name.to_s if oids.include?(oid.to_s) }
+
+        names.select do |name|
+          count = holders.count(name)
+          next false if count == 0 && oids.any?
+          next true if count == oids.size && oids.any?
+
+          raise ActiveRecordError, "cannot tell whether index #{name.inspect} on #{table_name.inspect} " \
+            "is unique: pg_class lists #{oids.size} tables of that name"
+        end
+      end
 
       # Reconnect must also go through the native shim, otherwise AR's
       # connect/reconnect path would PG.connect to the native port.

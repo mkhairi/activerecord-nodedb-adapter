@@ -85,7 +85,42 @@ module ActiveRecord
           else
             stream.puts
           end
+          dump_indexes(name, stream)
           stream.puts
+        end
+
+        # Names a reload keeps as written when the DDL sends them unquoted.
+        UNQUOTED_NAME = /\A[a-z_][a-z0-9_$]*\z/
+
+        # Every server value goes into schema.rb through #inspect, comments
+        # included, so none can break out of its line.
+        def dump_indexes(table, stream)
+          btree = @connection.indexes(table).to_h { |index| [index.name, index] }
+          @connection.show_indexes(table).sort_by { |row| row["index_name"] }.each do |row|
+            name, type, field = row.values_at("index_name", "type", "fields")
+            label = "#{type} index #{name.inspect} on #{table.inspect} (#{field.inspect})"
+
+            case type
+            when "btree"
+              index = btree.fetch(name)
+              if index.columns.is_a?(Array)
+                stream.puts "  add_index #{table.inspect}, #{index_parts(index).join(", ")}"
+              else
+                stream.puts "  # #{"unique " if index.unique}#{label} is not dumped: add_index cannot recreate this field."
+              end
+            when "fulltext"
+              if [name, table, field].all? { |value| UNQUOTED_NAME.match?(value) }
+                stream.puts "  create_fulltext_index #{name.inspect}, on: #{table.inspect}, column: #{field.inspect}"
+              else
+                stream.puts "  # #{label} is not dumped: create_fulltext_index takes one column and lower-case names."
+              end
+            when "vector"
+              stream.puts "  # #{label} is not dumped: NodeDB does not report its metric. Keep this call in a migration:"
+              stream.puts "  #   create_vector_index #{name.inspect}, on: #{table.inspect}, column: #{field.inspect}, dim: ..., metric: ..."
+            else
+              stream.puts "  # #{label} is not dumped."
+            end
+          end
         end
 
         # DESCRIBE gives an array's dims (`INT64 DIM [0..9]`), attrs and
