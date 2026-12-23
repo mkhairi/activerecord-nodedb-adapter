@@ -45,17 +45,76 @@ module ActiveRecord
         ].freeze
 
         # Override Rails' `tables(stream)` step — emit our own DSL for each
-        # NodeDB collection.
+        # NodeDB collection, then each materialized view.
         def tables(stream)
-          collections = @connection.collections.sort - INTERNAL_TABLES
+          views = materialized_views
+          # SHOW COLLECTIONS lists the target of each view, except a STREAMING
+          # one, which can share its name with a collection.
+          targets = views.filter_map { |view| view["name"] unless streaming?(view) }
+          @dumped = []
+          collections = @connection.collections.sort - INTERNAL_TABLES - targets
           collections.each do |name|
-            next if ignored?(name) || SPEC_LEAK_PATTERNS.any? { |p| p.match?(name) }
+            next if skipped?(name)
 
             dump_collection(name, stream)
           end
+          dump_views(views.reject { |view| skipped?(view["name"]) }, stream)
         end
 
         private
+
+        def skipped?(name)
+          ignored?(name) || SPEC_LEAK_PATTERNS.any? { |p| p.match?(name) }
+        end
+
+        # An unreadable list must not stop the dump. Each view then goes into
+        # schema.rb as a collection.
+        def materialized_views
+          @connection.execute_nodedb("SHOW MATERIALIZED VIEWS").sort_by { |view| view["name"] }
+        rescue ActiveRecord::QueryAborted
+          # A lost connection or a timeout is not a refusal.
+          raise
+        rescue ActiveRecord::StatementInvalid
+          []
+        end
+
+        def streaming?(view)
+          view["refresh_mode"] == "STREAMING"
+        end
+
+        # CREATE MATERIALIZED VIEW needs its source, so a view follows it. A
+        # view gets a comment when schema.rb does not create its source.
+        def dump_views(views, stream)
+          streaming, pending = views.partition { |view| streaming?(view) }
+          while (view = pending.find { |v| @dumped.include?(v["source"]) })
+            pending.delete(view)
+            @dumped << view["name"]
+            stream.puts "  execute #{view_sql(view).inspect}"
+            # SHOW INDEXES refuses a name that contains a space.
+            dump_indexes(view["name"], stream) if UNQUOTED_NAME.match?(view["name"])
+            stream.puts
+          end
+
+          pending.each do |view|
+            stream.puts "  # #{view_label(view)} is not dumped: schema.rb does not create its source. After a schema load, run:"
+            stream.puts "  #   execute #{view_sql(view).inspect}"
+          end
+          streaming.each do |view|
+            stream.puts "  # #{view_label(view)} is not dumped: NodeDB does not report the query of a STREAMING view."
+          end
+        end
+
+        def view_label(view)
+          "materialized view #{view["name"].inspect} on #{view["source"].inspect}"
+        end
+
+        def view_sql(view)
+          name, source, mode = view.values_at("name", "source", "refresh_mode").map { |v| @connection.quote_column_name(v) }
+          sql = "CREATE MATERIALIZED VIEW #{name} ON #{source} AS #{view["query"]}"
+          # FULL is the default. The server takes any text as a mode, in either quotes.
+          sql += "\nWITH (REFRESH = #{mode})" unless view["refresh_mode"] == "FULL"
+          sql
+        end
 
         def dump_collection(name, stream)
           # SHOW COLLECTIONS lists tenant-homed collections daemon-wide,
@@ -66,6 +125,7 @@ module ActiveRecord
           rescue ActiveRecord::StatementInvalid
             return
           end
+          @dumped << name
           engine = detect_engine(rows)
           return dump_array(name, rows, stream) if engine == "array"
 

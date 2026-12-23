@@ -10,6 +10,17 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Fixed
+
+- `schema.rb` now holds a materialized view as an `execute` line with its
+  `CREATE MATERIALIZED VIEW` statement, after its source. Before, it held an
+  empty plain collection with the name of the view, so queries returned no
+  rows and creating the view raised "already exists". Dump the schema again to
+  get the new lines. A view is empty after a load until
+  `REFRESH MATERIALIZED VIEW <name>`. A `STREAMING` view, and a view whose
+  source `schema.rb` does not create, get a comment line.
+  `docs/KNOWN_ISSUES.md` has the limits.
+
 ## [0.1.0.alpha.29] — 2026-12-23
 
 Tracks NodeDB upstream 0.7.2 at `8cd9ba422`. Requires NodeDB upstream
