@@ -57,8 +57,7 @@ You write idiomatic AR; the adapter swallows the workaround:
   subclasses use `CREATE COLLECTION` + raw unqualified SQL (the
   metadata collection is keyed on NodeDB's mandatory `id` column);
   `rails db:migrate`, `db:schema:load`, and `db:prepare` work
-  normally. Over native, `db:prepare` does not create a missing
-  database.
+  normally.
 - **GRAPH TRAVERSE / INSERT EDGE quirks** — JSON-array row parsed and
   `IN 'collection'` threaded automatically by the `Graph` concern;
   harmless libpq stderr noise filtered by `Graph.silence_libpq_noise`.
@@ -73,6 +72,22 @@ You write idiomatic AR; the adapter swallows the workaround:
   migration does not run there. Run these calls from `db/seeds.rb` or a setup
   task. A btree index on a nested field such as `$.a.b` gets a comment line
   too. A mixed-case collection is not in `schema.rb` at all.
+- **`schema.rb` does not hold row policies** — every task that loads
+  `schema.rb` leaves them out: `db:schema:load`, `db:setup`, `db:reset`, and
+  `db:prepare` or `db:migrate` on a missing or empty database when
+  `db/schema.rb` exists. After it, every row is visible to every user of the
+  tenant who can read the collection. `db:prepare` and `db:migrate` create a
+  missing database in every environment, production included. Create the
+  policies again before you let users in. With `SCHEMA=none`, both tasks find
+  no schema file and run the migrations, so policies created in migrations
+  exist. Outside production Rails then writes the dump to `./none`.
+  `schema.rb` also leaves out triggers, procedures,
+  continuous aggregates, change streams and schedules. A materialized view
+  becomes a plain collection with its name, and `CREATE MATERIALIZED VIEW`
+  then raises "already exists". Run `DROP COLLECTION <name> PURGE` first, or
+  add the name to `ActiveRecord::SchemaDumper.ignore_tables`. `db:purge`
+  keeps procedures and continuous aggregates, so creating one again after it
+  raises "already exists".
 - **`WHERE` predicates and `COLLATE NOCASE` are lost** — NodeDB reports
   neither. A partial unique index reloads as a full one, so a reload can
   reject rows.

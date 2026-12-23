@@ -10,6 +10,28 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking**: a missing database raises `ActiveRecord::NoDatabaseError` on both
+  transports. Before, it raised `StatementInvalid` over pgwire and
+  `ConnectionNotEstablished` over native. Code that rescues
+  `ConnectionNotEstablished` for a missing database over native needs
+  `NoDatabaseError`. `table_exists?` and `data_source_exists?` raise it too.
+  Before, they returned `false` over pgwire. The message is now the Rails
+  "Database not found: <name>" text. Code that matches `does not exist` in
+  the message needs the class.
+
+### Fixed
+
+- `db:drop` no longer aborts when a database of the config is missing.
+  `db:prepare` and `db:migrate` create it and load `db/schema.rb`, in
+  production too. Before, both aborted.
+
+### Documentation
+
+- `docs/KNOWN_ISSUES.md` lists what `schema.rb` leaves out. Row policies are
+  among it, so run them again after `db:schema:load`.
+
 ## [0.1.0.alpha.28] — 2026-12-23
 
 Tracks NodeDB upstream 0.7.2 at `8cd9ba422`. Requires NodeDB upstream
