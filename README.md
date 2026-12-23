@@ -99,7 +99,10 @@ It was checked as the superuser. On any other error the task aborts.
 
 `bin/rails db:drop` and `bin/rails db:reset` delete the database and its
 data. In development they also delete the test database. An open session
-does not block the drop.
+does not block the drop. A missing database does not stop `db:drop`.
+`bin/rails db:prepare` and `bin/rails db:migrate` create a missing database
+in every environment and load `db/schema.rb` into it. `schema.rb` holds no
+row policies, so create them before you let users in.
 
 NodeDB does not drop `default`, so both tasks raise there. Rails stops at
 the raise. A database that comes earlier in the config is already dropped,
@@ -109,7 +112,10 @@ To rebuild `default`, run `bin/rails db:purge`, then
 `bin/rails db:schema:load`, then `bin/rails db:seed`. When development and
 test both use `default`, set `SKIP_TEST_DATABASE=1` on the first two.
 Without it, `db:schema:load` loads the schema twice and exits 1, although
-the first load rebuilt the database.
+the first load rebuilt the database. After `db:schema:load`, run your
+`CREATE RLS POLICY`, trigger, change stream and schedule statements again,
+because `schema.rb` does not hold them. `docs/KNOWN_ISSUES.md` covers
+materialized views and the rest.
 
 The standard `migration_error: :page_load` Rails default works — the
 adapter ships NodeDB-aware `SchemaMigration` and `InternalMetadata`

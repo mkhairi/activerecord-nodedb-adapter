@@ -52,8 +52,9 @@ bin/rails db:create
 `db:create` connects to `default` and runs `CREATE DATABASE` for each
 configured database. A database that exists is reported and skipped.
 `bin/rails db:drop` deletes each database of the current environment and
-its data. In development it also deletes the test database. It raises for
-`default`, which NodeDB does not drop.
+its data. In development it also deletes the test database. A missing
+database does not stop it. It raises for `default`, which NodeDB does not
+drop.
 
 ## Engines
 

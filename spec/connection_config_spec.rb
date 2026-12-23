@@ -93,6 +93,14 @@ RSpec.describe "NodeDB connection config (no daemon)" do
     expect { adapter.send(:reconnect) }.to raise_error(ActiveRecord::ConnectionNotEstablished, /refused/)
   end
 
+  it "raises NoDatabaseError without a configured database name" do
+    allow(NodeDB::Native::Connection).to receive(:connect)
+      .and_raise(NodeDB::ConnectionError, "native auth failed: selected database does not exist")
+    adapter = adapter_class.new(base.merge(transport: "native", database: nil))
+
+    expect { adapter.send(:connect) }.to raise_error(ActiveRecord::NoDatabaseError, /the default database of the login/)
+  end
+
   it "raises ConnectionNotEstablished when a native server never answers" do
     server = TCPServer.new("127.0.0.1", 0)
     adapter = adapter_class.new(base.merge(transport: "native", port: server.addr[1], connect_timeout: 0.3))

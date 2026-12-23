@@ -374,6 +374,8 @@ module ActiveRecord
 
         query(NodeDB::SQL::Collection.describe(name.to_s), "SCHEMA")
         true
+      rescue ActiveRecord::NoDatabaseError
+        raise
       rescue ActiveRecord::StatementInvalid
         false
       end
@@ -507,9 +509,27 @@ module ActiveRecord
           super
         end
       rescue NodeDB::ConnectionError => ex
+        raise no_database_error if ex.message.include?("selected database does not exist")
+
         raise ConnectionNotEstablished.new(ex.message, connection_pool: @pool)
       rescue ConnectionNotEstablished => ex
         raise ex.set_pool(@pool)
+      end
+
+      # Over pgwire the connect succeeds, and the first statement gets the
+      # FATAL error. DROP DATABASE on a missing name has the same SQLSTATE
+      # with severity ERROR. There the connected database exists.
+      def translate_exception(exception, message:, sql:, binds:)
+        return super unless exception.is_a?(PG::InvalidCatalogName)
+        return super unless exception.result&.error_field(PG::PG_DIAG_SEVERITY) == "FATAL"
+
+        no_database_error
+      end
+
+      # db_error builds the message, but takes no pool.
+      def no_database_error
+        name = @config[:database].presence || "the default database of the login"
+        NoDatabaseError.new(NoDatabaseError.db_error(name).message, connection_pool: @pool)
       end
 
       # add_pg_decoders queries pg_type with a column set NodeDB's vquery
