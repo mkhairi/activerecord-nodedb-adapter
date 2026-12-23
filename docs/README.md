@@ -54,7 +54,9 @@ configured database. A database that exists is reported and skipped.
 `bin/rails db:drop` deletes each database of the current environment and
 its data. In development it also deletes the test database. A missing
 database does not stop it. It raises for `default`, which NodeDB does not
-drop.
+drop. `bin/rails db:purge` keeps the database and deletes what it holds,
+continuous aggregates, procedures and topics included, with their data. It
+keeps types, sequences and functions.
 
 ## Engines
 
