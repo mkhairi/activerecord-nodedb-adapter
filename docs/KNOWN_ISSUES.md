@@ -85,9 +85,21 @@ You write idiomatic AR; the adapter swallows the workaround:
   continuous aggregates, change streams and schedules. A materialized view
   becomes a plain collection with its name, and `CREATE MATERIALIZED VIEW`
   then raises "already exists". Run `DROP COLLECTION <name> PURGE` first, or
-  add the name to `ActiveRecord::SchemaDumper.ignore_tables`. `db:purge`
-  keeps procedures and continuous aggregates, so creating one again after it
-  raises "already exists".
+  add the name to `ActiveRecord::SchemaDumper.ignore_tables`.
+- **`db:purge` deletes more than collections** — it also deletes continuous
+  aggregates with their buckets, retention policies with their tiers,
+  procedures, alerts, topics with their messages and synonym groups.
+  `db:test:prepare` purges the test database, and `schema.rb` does not create
+  these again. Create them in the test setup. For a user that is not an
+  admin, the purge leaves each of these that NodeDB refuses to drop, without a
+  message.
+- **`db:purge` keeps types, sequences and functions** — `schema.rb` can refer
+  to them and does not create them. Creating one again raises "already
+  exists". A sequence keeps its value. The sequence of a `serial` column goes
+  with its collection.
+- **`db:purge` keeps a procedure whose name contains a space** — NodeDB
+  cannot drop it. The same holds for an alert whose name contains a double
+  quote or a control character. The purge prints a warning and goes on.
 - **`WHERE` predicates and `COLLATE NOCASE` are lost** — NodeDB reports
   neither. A partial unique index reloads as a full one, so a reload can
   reject rows.

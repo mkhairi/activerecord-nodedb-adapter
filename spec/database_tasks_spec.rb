@@ -48,6 +48,30 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::DatabaseTasks do
     ["drop_src", "ARRAY_SLICE('drop_arr', '{x: [0, 9]}', ['v'], 10)"].map { |source| conn.select_all("SELECT * FROM #{source}").to_a }
   end
 
+  # Objects that DROP COLLECTION leaves in place and the purge drops.
+  def create_standalone_objects(conn)
+    [
+      "CREATE COLLECTION sa_ts (ts TIMESTAMP TIME_KEY, v FLOAT) WITH (engine='timeseries')",
+      "CREATE CONTINUOUS AGGREGATE sa_agg ON sa_ts BUCKET '1h' AGGREGATE avg(v) AS av",
+      "CREATE RETENTION POLICY \"Sa_Policy\" ON sa_ts (RAW RETAIN '7 days', " \
+        "DOWNSAMPLE TO '1 hour' AGGREGATE (avg(v)) RETAIN '90 days')",
+      "INSERT INTO sa_ts (ts, v) VALUES ('2026-01-01T00:00:00Z', 1.0)",
+      "REFRESH CONTINUOUS AGGREGATE sa_agg",
+      "CREATE PROCEDURE \"Sa_Proc\"() AS BEGIN DELETE FROM sa_ts WHERE v = 0; END;",
+      "CREATE ALERT \"Sa_Alert\" ON sa_ts CONDITION avg(v) > 90 WINDOW '5 minutes' SEVERITY 'warning'",
+      'CREATE TOPIC "Sa_Topic"',
+      'CREATE CONSUMER GROUP sa_group ON "Sa_Topic"',
+      "PUBLISH TO \"Sa_Topic\" 'hello'",
+      "CREATE SYNONYM GROUP \"Sa_Synonyms\" AS ('database', 'db')"
+    ].each { |sql| conn.execute(sql) }
+  end
+
+  def standalone_objects(conn)
+    ["CONTINUOUS AGGREGATES", "RETENTION POLICIES", "PROCEDURES", "ALERTS", "TOPICS", "SYNONYM GROUPS"].to_h do |kind|
+      [kind, conn.select_all("SHOW #{kind}").map { |row| row["name"] || row["policy_name"] }.sort]
+    end
+  end
+
   def native_up?
     Socket.tcp("localhost", NodedbHelper::NATIVE_PORT, connect_timeout: 1) { true }
   rescue
@@ -144,10 +168,19 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::DatabaseTasks do
           conn = ActiveRecord::Base.connection
           expect(conn.select_value("SELECT current_database()")).to eq(name)
           conn.create_collection("own_log")
+          conn.execute("CREATE COLLECTION own_ts (ts TIMESTAMP TIME_KEY, v FLOAT) WITH (engine='timeseries')")
+          conn.execute("CREATE CONTINUOUS AGGREGATE own_agg ON own_ts BUCKET '1h' AGGREGATE avg(v) AS av")
+          # SHOW lists admin_agg first, and the server refuses to drop it.
+          ActiveRecord::Base.establish_connection(db_config)
+          ActiveRecord::Base.connection.execute("CREATE CONTINUOUS AGGREGATE admin_agg ON own_ts BUCKET '1h' AGGREGATE avg(v) AS av")
+          ActiveRecord::Base.connection.execute("CREATE TOPIC admin_topic")
 
           described_class.new(user_config).purge
 
+          conn = ActiveRecord::Base.connection
           expect(conn.collections).to be_empty
+          expect(standalone_objects(conn).reject { |_, names| names.empty? })
+            .to eq("CONTINUOUS AGGREGATES" => %w[admin_agg], "TOPICS" => %w[admin_topic])
         ensure
           pg.exec("DROP USER IF EXISTS #{user}")
         end
@@ -176,6 +209,83 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::DatabaseTasks do
           pg.exec("DROP RLS POLICY IF EXISTS dep_policy ON #{other}")
           pg.exec("DROP COLLECTION IF EXISTS #{other}")
         end
+      end
+
+      it "purges the objects that DROP COLLECTION leaves, and keeps the ones of another database" do
+        other = "#{name}_other"
+        other_conn = create_and_connect(config_for(other, transport: transport))
+        create_standalone_objects(other_conn)
+        in_other = standalone_objects(other_conn)
+        expect(in_other).to eq(
+          "CONTINUOUS AGGREGATES" => %w[_policy_Sa_Policy_tier1 sa_agg], "RETENTION POLICIES" => %w[Sa_Policy],
+          "PROCEDURES" => %w[Sa_Proc], "ALERTS" => %w[Sa_Alert], "TOPICS" => %w[Sa_Topic],
+          "SYNONYM GROUPS" => %w[Sa_Synonyms]
+        )
+        conn = create_and_connect(db_config)
+        create_standalone_objects(conn)
+        expect(conn.select_all("SELECT * FROM sa_agg").to_a.size).to eq(1)
+
+        described_class.new(db_config).purge
+
+        conn = ActiveRecord::Base.connection
+        expect(conn.collections).to be_empty
+        expect(standalone_objects(conn).reject { |_, names| names.empty? }).to be_empty
+        conn.execute("CREATE COLLECTION sa_ts (ts TIMESTAMP TIME_KEY, v FLOAT) WITH (engine='timeseries')")
+        conn.execute("CREATE CONTINUOUS AGGREGATE sa_agg ON sa_ts BUCKET '1h' AGGREGATE avg(v) AS av")
+        expect(conn.select_all("SELECT * FROM sa_agg").to_a).to be_empty
+
+        ActiveRecord::Base.establish_connection(config_for(other, transport: transport))
+        other_conn = ActiveRecord::Base.connection
+        expect(standalone_objects(other_conn)).to eq(in_other)
+        expect(other_conn.select_all("SELECT * FROM sa_agg").to_a.size).to eq(1)
+        expect(other_conn.select_all("SELECT * FROM TOPIC \"Sa_Topic\" CONSUMER GROUP sa_group").to_a.size).to eq(1)
+      ensure
+        NodedbHelper.connect!
+        drop_database(other)
+      end
+
+      # schema.rb refers to the type and the sequence, and creates neither.
+      it "purges and loads schema.rb for columns that use a type and a sequence" do
+        conn = create_and_connect(db_config)
+        conn.pool.schema_migration.create_table
+        [
+          "CREATE TYPE rt_mood AS ENUM ('a', 'b')",
+          "CREATE SEQUENCE rt_num",
+          "CREATE COLLECTION rt_rows (id SERIAL PRIMARY KEY, mood rt_mood, " \
+            "num BIGINT DEFAULT nextval('rt_num')) WITH (engine='document_strict')"
+        ].each { |sql| conn.execute(sql) }
+        schema = StringIO.new
+        ActiveRecord::SchemaDumper.dump(conn.pool, schema)
+        expect(schema.string).to include("rt_mood", "nextval('rt_num')")
+
+        described_class.new(db_config).purge
+        ActiveRecord::Schema.verbose = false
+        eval(schema.string) # standard:disable Security/Eval
+
+        conn = ActiveRecord::Base.connection
+        conn.execute("INSERT INTO rt_rows (mood) VALUES ('a')")
+        expect(conn.select_all("SELECT id, mood, num FROM rt_rows").to_a).to eq([{"id" => 1, "mood" => "a", "num" => 1}])
+      end
+
+      it "leaves a procedure and an alert that NodeDB cannot drop by name, and warns" do
+        tasks = described_class.new(db_config)
+        conn = create_and_connect(db_config)
+        [
+          "CREATE COLLECTION odd_ts (ts TIMESTAMP TIME_KEY, v FLOAT) WITH (engine='timeseries')",
+          "CREATE PROCEDURE \"Odd Proc\"() AS BEGIN DELETE FROM odd_ts WHERE v = 0; END;",
+          "CREATE ALERT \"Odd\"\"Alert\" ON odd_ts CONDITION avg(v) > 90 WINDOW '5 minutes' SEVERITY 'warning'",
+          "CREATE TOPIC odd_topic"
+        ].each { |sql| conn.execute(sql) }
+
+        expect { tasks.purge }.to output(
+          "db:purge leaves procedure Odd Proc: NodeDB cannot drop a name that contains a space\n" \
+          "db:purge leaves alert Odd\"Alert: NodeDB cannot drop this name\n"
+        ).to_stderr
+
+        conn = ActiveRecord::Base.connection
+        expect(conn.collections).to be_empty
+        expect(standalone_objects(conn).reject { |_, names| names.empty? })
+          .to eq("PROCEDURES" => ["Odd Proc"], "ALERTS" => ['Odd"Alert'])
       end
 
       # Rails purges the test database while the development one is connected.

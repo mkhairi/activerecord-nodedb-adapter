@@ -20,6 +20,15 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   Before, they returned `false` over pgwire. The message is now the Rails
   "Database not found: <name>" text. Code that matches `does not exist` in
   the message needs the class.
+- **Breaking**: `db:purge` now also deletes continuous aggregates with their
+  buckets, retention policies with their tiers, procedures, alerts, topics
+  with their consumer groups and messages, and synonym groups. Before, they
+  stayed, creating one again raised "already exists", and an aggregate kept
+  the buckets of deleted rows. `db:test:prepare` purges the test database, and
+  `schema.rb` does not create these objects again, so create them in the test
+  setup. Types, sequences and functions stay, because `schema.rb` can refer to
+  them. Objects of another database stay. A user that is not an admin does not
+  delete all of them. `docs/KNOWN_ISSUES.md` has the limits.
 
 ### Fixed
 

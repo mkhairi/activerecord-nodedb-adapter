@@ -108,12 +108,25 @@ NodeDB does not drop `default`, so both tasks raise there. Rails stops at
 the raise. A database that comes earlier in the config is already dropped,
 and `db:reset` does not create it again.
 
+`bin/rails db:purge` keeps the database and deletes what it holds, with the
+data: collections, arrays, views, change streams, schedules, triggers, row
+policies, continuous aggregates, retention policies with their tiers,
+procedures, alerts, topics with their messages and synonym groups. It keeps
+the `schema_migrations` and `ar_internal_metadata` collections. It also keeps
+types, sequences and functions, because `schema.rb` can refer to them, so
+creating one again raises "already exists". `bin/rails db:test:prepare`
+purges the test database. When development and test use the same database,
+this purge deletes the development data too. Rails runs it at the start of a
+test run when the schema changed. The purge runs in full only for an admin.
+`docs/KNOWN_ISSUES.md` has the limits.
+
 To rebuild `default`, run `bin/rails db:purge`, then
 `bin/rails db:schema:load`, then `bin/rails db:seed`. When development and
 test both use `default`, set `SKIP_TEST_DATABASE=1` on the first two.
 Without it, `db:schema:load` loads the schema twice and exits 1, although
 the first load rebuilt the database. After `db:schema:load`, run your
-`CREATE RLS POLICY`, trigger, change stream and schedule statements again,
+`CREATE RLS POLICY`, trigger, change stream, schedule, continuous aggregate,
+retention policy, procedure, alert, topic and synonym group statements again,
 because `schema.rb` does not hold them. `docs/KNOWN_ISSUES.md` covers
 materialized views and the rest.
 

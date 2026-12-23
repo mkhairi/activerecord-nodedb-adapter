@@ -74,6 +74,7 @@ module ActiveRecord
               connection.drop_collection(connection.quote_column_name(name), if_exists: true)
             end
           end
+          drop_standalone
         end
 
         def charset
@@ -111,6 +112,38 @@ module ActiveRecord
           # schedule or a trigger. For another user the purge leaves those in
           # place. DROP COLLECTION then refuses and names the ones that block it.
           raise unless e.message.include?("permission denied")
+        end
+
+        # DROP COLLECTION leaves these in place, with their data. SHOW lists
+        # only the connected database. Types, sequences and functions stay:
+        # schema.rb can refer to them and does not create them.
+        STANDALONE = {
+          # SHOW also lists the tiers of a retention policy. IF EXISTS skips
+          # them, and DROP RETENTION POLICY removes them.
+          "CONTINUOUS AGGREGATES" => "CONTINUOUS AGGREGATE IF EXISTS",
+          "RETENTION POLICIES" => "RETENTION POLICY",
+          "PROCEDURES" => "PROCEDURE",
+          "ALERTS" => "ALERT",
+          "TOPICS" => "TOPIC",
+          "SYNONYM GROUPS" => "SYNONYM GROUP"
+        }.freeze
+        private_constant :STANDALONE
+
+        def drop_standalone
+          STANDALONE.each do |kind, object|
+            connection.execute_nodedb("SHOW #{kind}").each do |row|
+              name = row["name"] || row["policy_name"]
+              connection.execute_nodedb("DROP #{object} #{connection.quote_column_name(name)}")
+            rescue ActiveRecord::StatementInvalid => e
+              if e.message.include?("invalid identifier")
+                reason = name.include?(" ") ? "a name that contains a space" : "this name"
+                warn "db:purge leaves #{object.downcase} #{name}: NodeDB cannot drop #{reason}"
+              else
+                # Only an admin, or the owner of an aggregate, can drop these.
+                raise unless e.message.include?("permission denied")
+              end
+            end
+          end
         end
 
         def drop_each(kind)
