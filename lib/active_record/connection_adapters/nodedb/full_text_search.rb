@@ -22,21 +22,23 @@ module NodeDB
 
     class_methods do
       def fts_column(name, language: "english")
-        _fts_columns[name.to_sym] = {language: language}
+        self._fts_columns = _fts_columns.merge(name.to_sym => {language: language})
       end
 
       def fts_search(query, column: _fts_columns.keys.first, limit: 20, fuzzy: false)
-        col = column.to_s
-        quoted_q = connection.quote(query)
-        fuzzy_opts = fuzzy ? ", fuzzy => true" : ""
+        with_connection do |conn|
+          col = column.to_s
+          quoted_q = conn.quote(query)
+          fuzzy_opts = fuzzy ? ", fuzzy => true" : ""
 
-        # text_match() filters server-side, so just project the id.
-        sql = "SELECT id " \
-              "FROM #{quoted_table_name} " \
-              "WHERE text_match(#{col}, #{quoted_q}#{fuzzy_opts}) " \
-              "LIMIT #{limit.to_i}"
+          # text_match() filters server-side, so just project the id.
+          sql = "SELECT id " \
+                "FROM #{quoted_table_name} " \
+                "WHERE text_match(#{col}, #{quoted_q}#{fuzzy_opts}) " \
+                "LIMIT #{limit.to_i}"
 
-        connection.select_all(sql).to_a.map { |row| {"id" => row["id"]} }
+          conn.select_all(sql).to_a.map { |row| {"id" => row["id"]} }
+        end
       end
     end
   end

@@ -216,6 +216,31 @@ RSpec.describe NodeDB::Vector, :integration do
     expect(results.map { |r| r["distance"] }).to match([be_within(1e-6).of(0.0), be_within(1e-6).of(0.27)])
   end
 
+  it "keeps the columns of sibling classes apart" do
+    parent = Class.new(ActiveRecord::Base) do
+      self.abstract_class = true
+      include NodeDB::Vector
+    end
+    title, body = [:title_vec, :body_vec].map { |column| Class.new(parent) { vector_column column, dim: 3 } }
+
+    expect(title._vector_columns).to eq(title_vec: {dim: 3, metric: :cosine})
+    expect(body._vector_columns).to eq(body_vec: {dim: 3, metric: :cosine})
+    expect(parent._vector_columns).to eq({})
+  end
+
+  it "adds a column to the columns its parent declares" do
+    parent = Class.new(ActiveRecord::Base) do
+      self.abstract_class = true
+      include NodeDB::Vector
+
+      vector_column :title_vec, dim: 3
+    end
+    child = Class.new(parent) { vector_column :body_vec, dim: 3 }
+
+    expect(child._vector_columns.keys).to eq([:title_vec, :body_vec])
+    expect(parent._vector_columns.keys).to eq([:title_vec])
+  end
+
   it "binds the index to the named column, not a default field" do
     other = "test_articles_#{SecureRandom.hex(4)}"
     conn.create_collection(other)

@@ -26,9 +26,11 @@ module NodeDB
       # Rows current at the given system time. Accepts Time/DateTime or
       # a millisecond epoch Integer.
       def as_of(time)
-        connection.select_all(
-          "SELECT * FROM #{quoted_table_name} AS OF SYSTEM TIME #{NodeDB::Bitemporal.system_time_ms(time)}"
-        ).to_a
+        with_connection do |conn|
+          conn.select_all(
+            "SELECT * FROM #{quoted_table_name} AS OF SYSTEM TIME #{NodeDB::Bitemporal.system_time_ms(time)}"
+          ).to_a
+        end
       end
 
       # Every committed version of every row (audit-log semantics,
@@ -36,7 +38,7 @@ module NodeDB
       # commit timestamp in ms. Sorted oldest-first client-side.
       def versions(include_tombstones: false)
         NodeDB::Bitemporal.version_rows(
-          connection.select_all("SELECT * FROM #{quoted_table_name} AS OF SYSTEM TIME NULL"),
+          with_connection { |conn| conn.select_all("SELECT * FROM #{quoted_table_name} AS OF SYSTEM TIME NULL") },
           include_tombstones: include_tombstones
         )
       end
@@ -44,10 +46,12 @@ module NodeDB
       # Version trail for a single record by primary key.
       def history(pk_value, include_tombstones: false)
         NodeDB::Bitemporal.version_rows(
-          connection.select_all(
-            "SELECT * FROM #{quoted_table_name} AS OF SYSTEM TIME NULL " \
-            "WHERE #{primary_key} = #{connection.quote(pk_value)}"
-          ),
+          with_connection do |conn|
+            conn.select_all(
+              "SELECT * FROM #{quoted_table_name} AS OF SYSTEM TIME NULL " \
+              "WHERE #{primary_key} = #{conn.quote(pk_value)}"
+            )
+          end,
           include_tombstones: include_tombstones
         )
       end

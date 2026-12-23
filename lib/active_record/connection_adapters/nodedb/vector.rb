@@ -16,7 +16,7 @@ module NodeDB
 
     class_methods do
       def vector_column(name, dim:, metric: :cosine)
-        _vector_columns[name.to_sym] = {dim: dim, metric: metric}
+        self._vector_columns = _vector_columns.merge(name.to_sym => {dim: dim, metric: metric})
       end
 
       # Returns an Array of Hashes with keys "id", "surrogate", "distance".
@@ -34,7 +34,7 @@ module NodeDB
           limit: limit,
           filter: filter
         )
-        connection.select_all(sql).map do |row|
+        with_connection { |conn| conn.select_all(sql) }.map do |row|
           {
             "id" => row["id"],
             "surrogate" => row["_surrogate"] && Integer(row["_surrogate"]),

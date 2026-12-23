@@ -17,9 +17,11 @@ module NodeDB
       # The KV helpers build raw `WHERE key = …` predicates and return plain
       # values rather than model instances.
       def kv_get(key)
-        rows = connection.select_all(
-          "SELECT key, value FROM #{quoted_table_name} WHERE key = #{connection.quote(key)} LIMIT 1"
-        )
+        rows = with_connection do |conn|
+          conn.select_all(
+            "SELECT key, value FROM #{quoted_table_name} WHERE key = #{conn.quote(key)} LIMIT 1"
+          )
+        end
         rows.first&.fetch("value")
       end
 
@@ -33,24 +35,30 @@ module NodeDB
           raise ArgumentError, "ttl must be a positive number of seconds, got #{ttl}" unless ttl.positive?
         end
         ttl_column, ttl_value = ttl ? [", ttl", ", #{ttl}"] : ["", ""]
-        connection.execute(
-          "INSERT INTO #{quoted_table_name} (key, value#{ttl_column}) " \
-          "VALUES (#{connection.quote(key)}, #{connection.quote(value)}#{ttl_value}) " \
-          "ON CONFLICT (key) DO UPDATE SET value = #{connection.quote(value)}"
-        )
+        with_connection do |conn|
+          conn.execute(
+            "INSERT INTO #{quoted_table_name} (key, value#{ttl_column}) " \
+            "VALUES (#{conn.quote(key)}, #{conn.quote(value)}#{ttl_value}) " \
+            "ON CONFLICT (key) DO UPDATE SET value = #{conn.quote(value)}"
+          )
+        end
         value
       end
 
       def kv_delete(key)
-        connection.execute(
-          "DELETE FROM #{quoted_table_name} WHERE key = #{connection.quote(key)}"
-        )
+        with_connection do |conn|
+          conn.execute(
+            "DELETE FROM #{quoted_table_name} WHERE key = #{conn.quote(key)}"
+          )
+        end
       end
 
       def kv_exists?(key)
-        rows = connection.select_all(
-          "SELECT key FROM #{quoted_table_name} WHERE key = #{connection.quote(key)} LIMIT 1"
-        )
+        rows = with_connection do |conn|
+          conn.select_all(
+            "SELECT key FROM #{quoted_table_name} WHERE key = #{conn.quote(key)} LIMIT 1"
+          )
+        end
         rows.any?
       end
     end
