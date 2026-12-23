@@ -82,10 +82,28 @@ You write idiomatic AR; the adapter swallows the workaround:
   no schema file and run the migrations, so policies created in migrations
   exist. Outside production Rails then writes the dump to `./none`.
   `schema.rb` also leaves out triggers, procedures,
-  continuous aggregates, change streams and schedules. A materialized view
-  becomes a plain collection with its name, and `CREATE MATERIALIZED VIEW`
-  then raises "already exists". Run `DROP COLLECTION <name> PURGE` first, or
-  add the name to `ActiveRecord::SchemaDumper.ignore_tables`.
+  continuous aggregates, change streams and schedules.
+- **`schema.rb` does not hold every materialized view** — it holds a view as
+  an `execute` line when it also creates the source of the view. Otherwise it
+  holds a comment line: for a source that is a mixed-case collection, ignored
+  or dropped, and for a view on such a view. A `STREAMING` view gets a comment
+  line too, because NodeDB does not report its query. Only the `ON` source
+  counts: a view whose query joins another collection that `schema.rb` does
+  not create still loads, and `REFRESH MATERIALIZED VIEW` then raises `query
+  planning failed`. A view that joins a later view loads too, and a refresh
+  before that view is refreshed gives no rows and no error. Indexes on a view
+  whose name is not plain lower-case are left out.
+- **`schema.rb` does not hold the owner of a materialized view** — the user
+  who loads the schema owns the views. To keep another owner, create the view
+  as that user.
+- **A loaded materialized view is empty** — NodeDB does not fill a view when
+  it creates it. Run `REFRESH MATERIALIZED VIEW <name>` after you load the
+  data, the source of a view on a view first.
+- **A `schema.rb` from `0.1.0.alpha.29` or older holds a view as a plain
+  collection** — a load creates an empty collection with its name, and
+  `CREATE MATERIALIZED VIEW` then raises "already exists". Dump the schema
+  again from a database that has the view. In a database that has the
+  collection, run `DROP COLLECTION <name> PURGE` before you create the view.
 - **`db:purge` deletes more than collections** — it also deletes continuous
   aggregates with their buckets, retention policies with their tiers,
   procedures, alerts, topics with their messages and synonym groups.

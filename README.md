@@ -127,8 +127,10 @@ Without it, `db:schema:load` loads the schema twice and exits 1, although
 the first load rebuilt the database. After `db:schema:load`, run your
 `CREATE RLS POLICY`, trigger, change stream, schedule, continuous aggregate,
 retention policy, procedure, alert, topic and synonym group statements again,
-because `schema.rb` does not hold them. `docs/KNOWN_ISSUES.md` covers
-materialized views and the rest.
+because `schema.rb` does not hold them. It holds materialized views, except a
+`STREAMING` view and a view whose source it does not create. A loaded view is
+empty until you run `REFRESH MATERIALIZED VIEW <name>`.
+`docs/KNOWN_ISSUES.md` has the limits.
 
 The standard `migration_error: :page_load` Rails default works — the
 adapter ships NodeDB-aware `SchemaMigration` and `InternalMetadata`
@@ -548,7 +550,8 @@ end
       AR's concurrent-migration guard doesn't trip — pair returns `true`
 - [x] `Nodedb::SchemaDumper` emits engine-aware DDL into `db/schema.rb` —
       keeps explicit PRIMARY KEY columns and the `bitemporal: true` flag,
-      skips internal collections, writes ND arrays as `create_array`,
+      skips internal collections, writes ND arrays as `create_array` and
+      materialized views as `execute "CREATE MATERIALIZED VIEW ..."`,
       honors `ActiveRecord::SchemaDumper.ignore_tables`
 - [x] Type casters: `attribute :col, :vector` / `:json` / `:geometry`
 - [x] Quoting hooks: `Array<Numeric>` → VECTOR literal, `Hash` → JSON literal

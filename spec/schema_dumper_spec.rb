@@ -195,6 +195,60 @@ RSpec.describe "SchemaDumper vs tenant-homed collections", :integration do
     conn.drop_array(arr, if_exists: true)
   end
 
+  it "dumps a comment for a materialized view that a load cannot create" do
+    src = "kept_mv_#{SecureRandom.hex(4)}"
+    mixed = "#{src}_Mixed"
+    # Each one before its dependents. The cleanup goes the other way.
+    objects = {
+      "COLLECTION #{src}" => "(id TEXT PRIMARY KEY) WITH (engine='document_strict')",
+      "COLLECTION \"#{mixed}\"" => "",
+      "MATERIALIZED VIEW #{src}_a" => "ON \"#{mixed}\" AS SELECT id FROM \"#{mixed}\"",
+      "MATERIALIZED VIEW #{src}_b" => "ON #{src}_a AS SELECT id FROM #{src}_a",
+      "MATERIALIZED VIEW #{src}_ignored" => "ON #{src} AS SELECT id FROM #{src}",
+      "MATERIALIZED VIEW #{src}_c" => "ON #{src}_ignored AS SELECT id FROM #{src}_ignored",
+      "CHANGE STREAM #{src}_stream" => "ON #{src}",
+      # A STREAMING view can have the name of a collection.
+      "MATERIALIZED VIEW #{src}" => "STREAMING AS SELECT event_type, count(*) AS c FROM #{src}_stream GROUP BY event_type"
+    }
+    objects.each { |object, definition| conn.execute("CREATE #{object} #{definition}") }
+
+    previous = ActiveRecord::SchemaDumper.ignore_tables
+    ActiveRecord::SchemaDumper.ignore_tables = previous + ["#{src}_ignored"]
+    stream = StringIO.new
+    conn.create_schema_dumper({}).dump(stream)
+    lines = stream.string.lines.grep(/#{src}/)
+
+    expect(lines.grep_v(/^  #/)).to eq([%(  create_document_strict "#{src}" do |t|\n)])
+    expect(lines.join.scan(/^  # materialized view "(\w+)" on "(\w+)" is not dumped/)).to eq(
+      [["#{src}_a", mixed], ["#{src}_b", "#{src}_a"], ["#{src}_c", "#{src}_ignored"], [src, "#{src}_stream"]]
+    )
+    expect(lines).to include(
+      %(  #   execute "CREATE MATERIALIZED VIEW \\"#{src}_a\\" ON \\"#{mixed}\\" AS SELECT id FROM \\"#{mixed}\\""\n)
+    )
+  ensure
+    ActiveRecord::SchemaDumper.ignore_tables = previous if previous
+    objects.keys.reverse_each do |object|
+      conn.execute("DROP #{object.sub(/(COLLECTION|VIEW|STREAM) /, '\1 IF EXISTS ')}")
+    rescue ActiveRecord::StatementInvalid => e
+      warn "#{object} stays: #{e.message}"
+    end
+  end
+
+  it "dumps the collections when the server refuses the list of views" do
+    kept = "kept_dump_#{SecureRandom.hex(4)}"
+    conn.execute("CREATE COLLECTION #{kept}")
+    allow(conn).to receive(:execute_nodedb).and_call_original
+    expect(conn).to receive(:execute_nodedb).with("SHOW MATERIALIZED VIEWS")
+      .and_raise(ActiveRecord::StatementInvalid, "permission denied")
+
+    stream = StringIO.new
+    conn.create_schema_dumper({}).dump(stream)
+
+    expect(stream.string).to include(%(create_collection "#{kept}"))
+  ensure
+    conn.drop_collection(kept, if_exists: true)
+  end
+
   it "dumps without raising and omits collections it cannot DESCRIBE" do
     listed = conn.execute("SHOW COLLECTIONS").to_a.map { |r| r["name"] }
     expect(listed).to include("spec_tenant_scratch") # precondition: daemon-wide listing
@@ -205,5 +259,19 @@ RSpec.describe "SchemaDumper vs tenant-homed collections", :integration do
     }.not_to raise_error
 
     expect(stream.string).not_to include("spec_tenant_scratch")
+  end
+end
+
+# Needs no daemon.
+RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::SchemaDumper do
+  it "raises when the connection is lost on the list of views" do
+    lost = double(pool: nil, collections: ["x_view"], execute: [], indexes: [], show_indexes: [])
+    allow(lost).to receive(:execute_nodedb).with("SHOW MATERIALIZED VIEWS")
+      .and_raise(ActiveRecord::ConnectionFailed, "server closed the connection")
+    stream = StringIO.new
+
+    expect { described_class.new(lost).tables(stream) }
+      .to raise_error(ActiveRecord::ConnectionFailed)
+    expect(stream.string).to be_empty
   end
 end

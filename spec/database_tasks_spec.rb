@@ -267,6 +267,42 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::DatabaseTasks do
         expect(conn.select_all("SELECT id, mood, num FROM rt_rows").to_a).to eq([{"id" => 1, "mood" => "a", "num" => 1}])
       end
 
+      it "dumps materialized views, and a purge and load creates them again" do
+        conn = create_and_connect(db_config)
+        [
+          "CREATE COLLECTION mv_src (id TEXT PRIMARY KEY, owner TEXT, n INT) WITH (engine='document_strict')",
+          "CREATE MATERIALIZED VIEW mv_totals ON mv_src AS SELECT owner, count(*) AS c FROM mv_src GROUP BY owner",
+          "CREATE INDEX mv_totals_owner ON mv_totals (owner)",
+          # Sorts before its source.
+          "CREATE MATERIALIZED VIEW a_view ON mv_totals AS SELECT owner FROM mv_totals",
+          'CREATE MATERIALIZED VIEW "Mixed View" ON mv_src AS SELECT id FROM mv_src',
+          "CREATE MATERIALIZED VIEW mv_lines ON mv_src AS SELECT id -- key\nFROM mv_src\n" \
+            "WHERE owner = 'it''s' AND owner <> '\#{x}\\n\"'",
+          "CREATE MATERIALIZED VIEW mv_mode ON mv_src AS SELECT id FROM mv_src WITH (REFRESH = 'on demand')"
+        ].each { |sql| conn.execute(sql) }
+        views = conn.select_all("SHOW MATERIALIZED VIEWS").to_a
+        expect(views.size).to eq(5)
+        schema = StringIO.new
+        ActiveRecord::SchemaDumper.dump(conn.pool, schema)
+        expect(schema.string.scan(/create_\w+ "(\w+)"/).flatten).to eq(%w[mv_src])
+
+        described_class.new(db_config).purge
+        ActiveRecord::Schema.verbose = false
+        eval(schema.string) # standard:disable Security/Eval
+
+        conn = ActiveRecord::Base.connection
+        expect(conn.select_all("SHOW MATERIALIZED VIEWS").to_a).to eq(views)
+        expect(conn.show_indexes("mv_totals").pluck("index_name")).to eq(%w[mv_totals_owner])
+        conn.execute("INSERT INTO mv_src (id, owner, n) VALUES ('a', 'it''s', 1), ('b', 'it''s', 2), ('c', 'bob', 3)")
+        # A new view is empty until REFRESH.
+        expect(conn.select_all("SELECT * FROM mv_totals").to_a).to be_empty
+        %w[mv_totals a_view mv_lines].each { |view| conn.execute("REFRESH MATERIALIZED VIEW #{view}") }
+        rows = ->(view, *keys) { conn.select_all("SELECT * FROM #{view}").map { |row| row.values_at(*keys).map(&:to_s) } }
+        expect(rows.call("mv_totals", "owner", "c")).to contain_exactly(%w[bob 1], %w[it's 2])
+        expect(rows.call("a_view", "owner")).to contain_exactly(%w[bob], %w[it's])
+        expect(rows.call("mv_lines", "id")).to contain_exactly(%w[a], %w[b])
+      end
+
       it "leaves a procedure and an alert that NodeDB cannot drop by name, and warns" do
         tasks = described_class.new(db_config)
         conn = create_and_connect(db_config)
