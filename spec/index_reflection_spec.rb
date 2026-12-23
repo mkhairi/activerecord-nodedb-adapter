@@ -105,6 +105,29 @@ RSpec.describe "Index reflection", :integration do
         purge(mixed)
       end
 
+      it "R1 reads the indexes of a name that was soft-dropped and created again" do
+        conn.add_index(table, :a, name: "a_#{suffix}", unique: true)
+        conn.drop_collection(table)
+        create_strict(table)
+        conn.add_index(table, :a, name: "a_#{suffix}", unique: true)
+
+        expect(reflected(table)).to eq([["a_#{suffix}", ["a"], true]])
+      end
+
+      it "R1 reads and dumps the index of a KV collection" do
+        kv = "kept_dump_ix_kv_#{suffix}"
+        conn.create_kv(kv, id: false) do |t|
+          t.column :k, "TEXT PRIMARY KEY"
+          t.text :a
+        end
+        conn.add_index(kv, :a, name: "kv_#{suffix}")
+
+        expect(reflected(kv)).to eq([["kv_#{suffix}", ["a"], false]])
+        expect(dump[/^  create_kv "#{kv}".*?\n\n/m]).to include(%(add_index "#{kv}", ["a"], name: "kv_#{suffix}"\n))
+      ensure
+        purge(kv)
+      end
+
       it "R1 does not take another tenant's unique index for this table's" do
         uri = URI.parse(NodedbHelper::NODEDB_URL)
         begin
@@ -123,11 +146,20 @@ RSpec.describe "Index reflection", :integration do
         expect(reflected(table)).to eq([["dup_#{suffix}", ["a"], false]])
 
         # A same-named table: the catalogs cannot say which unique entry is ours.
+        ambiguous = /cannot tell whether index "dup_#{suffix}"/
         tenant.exec("CREATE COLLECTION #{table} (id TEXT PRIMARY KEY, a TEXT) WITH (engine='document_strict')")
-        expect(reflected(table)).to eq([["dup_#{suffix}", ["a"], false]])
+        expect(reflected(table)).to eq([["dup_#{suffix}", ["a"], false]]) # neither unique
+
         tenant.exec("DROP INDEX dup_#{suffix}")
         tenant.exec("CREATE UNIQUE INDEX dup_#{suffix} ON #{table} (a)")
-        expect { conn.indexes(table) }.to raise_error(ActiveRecord::ActiveRecordError, /cannot tell whether index "dup_#{suffix}"/)
+        expect { conn.indexes(table) }.to raise_error(ActiveRecord::ActiveRecordError, ambiguous) # theirs only
+
+        conn.remove_index(table, name: "dup_#{suffix}")
+        conn.add_index(table, :a, name: "dup_#{suffix}", unique: true)
+        expect(reflected(table)).to eq([["dup_#{suffix}", ["a"], true]]) # both unique
+
+        tenant.exec("DROP INDEX dup_#{suffix}")
+        expect { conn.indexes(table) }.to raise_error(ActiveRecord::ActiveRecordError, ambiguous) # ours only
       ensure
         if tenant
           [other, table].each do |name|
@@ -296,8 +328,12 @@ RSpec.describe "Index reflection", :integration do
       it "R9 lets NodeDB reject unique_by on a column that is not the key" do
         conn.add_index(table, :a, unique: true)
 
-        expect { model.insert_all([{id: "1", a: "x"}], unique_by: :a) }.to raise_error(ActiveRecord::StatementInvalid, /ON CONFLICT/i)
-        expect { model.upsert_all([{id: "1", a: "x"}], unique_by: :a) }.to raise_error(ActiveRecord::StatementInvalid, /ON CONFLICT/i)
+        %i[insert_all upsert_all].each do |write|
+          expect { model.public_send(write, [{id: "1", a: "x"}], unique_by: :a) }.to raise_error do |error|
+            expect(error.class).to eq(ActiveRecord::StatementInvalid)
+            expect(error.message).to match(/ON CONFLICT/i)
+          end
+        end
       end
 
       it "R10 rejects duplicates on create and update, and skips the query for an unchanged value" do
