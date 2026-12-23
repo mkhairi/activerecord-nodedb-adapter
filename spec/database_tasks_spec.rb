@@ -25,6 +25,29 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::DatabaseTasks do
     with_default_database { |pg| pg.exec("DROP DATABASE IF EXISTS #{pg.quote_ident(name)} CASCADE") }
   end
 
+  def database_names
+    with_default_database { |pg| pg.exec("SHOW DATABASES").column_values(0) }
+  end
+
+  def create_and_connect(db_config)
+    described_class.new(db_config).create
+    conn = ActiveRecord::Base.connection
+    expect(conn.select_value("SELECT current_database()")).to eq(db_config.database)
+    conn
+  end
+
+  def create_drop_fixtures(conn)
+    conn.create_collection("drop_src", engine: :document_strict) do |t|
+      t.column :id, "TEXT PRIMARY KEY"
+      t.column :n, :integer
+    end
+    conn.create_array("drop_arr", dims: {x: 0..9}, attrs: {v: :float64}, tile_extents: [5])
+  end
+
+  def drop_fixture_rows(conn)
+    ["drop_src", "ARRAY_SLICE('drop_arr', '{x: [0, 9]}', ['v'], 10)"].map { |source| conn.select_all("SELECT * FROM #{source}").to_a }
+  end
+
   def native_up?
     Socket.tcp("localhost", NodedbHelper::NATIVE_PORT, connect_timeout: 1) { true }
   rescue
@@ -175,12 +198,88 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::DatabaseTasks do
         NodedbHelper.connect!
         drop_database(other)
       end
+
+      it "drops a populated database, and a new one with the same name is empty" do
+        conn = create_and_connect(db_config)
+        create_drop_fixtures(conn)
+        [
+          "CREATE CHANGE STREAM drop_stream ON drop_src",
+          "CREATE MATERIALIZED VIEW drop_view ON drop_src AS SELECT n, count(*) AS c FROM drop_src GROUP BY n",
+          "CREATE TRIGGER drop_trigger AFTER INSERT ON drop_src FOR EACH ROW " \
+            "$$ BEGIN DELETE FROM drop_src WHERE id = 'x'; END; $$",
+          "INSERT INTO drop_src (id, n) VALUES ('a', 1)",
+          "INSERT INTO ARRAY drop_arr COORDS (1) VALUES (1.5)"
+        ].each { |sql| conn.execute(sql) }
+        expect(drop_fixture_rows(conn).map(&:size)).to eq([1, 1])
+
+        expect { ActiveRecord::Tasks::DatabaseTasks.drop(db_config) }
+          .to output("Dropped database '#{name}'\n").to_stdout
+
+        expect(database_names).not_to include(name)
+        conn = create_and_connect(db_config)
+        expect(conn.collections).to be_empty
+        ["CHANGE STREAMS", "MATERIALIZED VIEWS", "TRIGGERS"].each do |kind|
+          expect(conn.select_all("SHOW #{kind}").to_a).to be_empty, "#{kind} remain"
+        end
+        create_drop_fixtures(conn)
+        expect(drop_fixture_rows(conn)).to eq([[], []])
+      end
+
+      it "drops a missing database without an error, over its own connection" do
+        expect(database_names).not_to include(name)
+        # This connection cannot open, so the task has to make its own.
+        ActiveRecord::Base.establish_connection(db_config)
+
+        expect { ActiveRecord::Tasks::DatabaseTasks.drop(db_config) }
+          .to output("Dropped database '#{name}'\n").to_stdout
+      end
+
+      # Rails drops the test database while the development one is connected.
+      it "drops the database of its config, not the connected one, also with a mixed-case name" do
+        other = "#{name}_Other"
+        other_config = config_for(other, transport: transport)
+        create_and_connect(other_config).create_collection("drop_me")
+        create_and_connect(db_config).create_collection("keep_me")
+
+        described_class.new(other_config).drop
+
+        expect(database_names).to include(name)
+        expect(database_names).not_to include(other)
+        ActiveRecord::Base.establish_connection(db_config)
+        expect(ActiveRecord::Base.connection.collections).to contain_exactly("keep_me")
+      ensure
+        NodedbHelper.connect!
+        drop_database(other)
+      end
+
+      it "refuses to drop the bootstrapped database, and keeps its collections" do
+        marker = "#{name}_marker"
+        with_default_database do |pg|
+          pg.exec("CREATE COLLECTION #{marker}")
+
+          # A failure prints the config, so it carries no real password.
+          expect_any_instance_of(described_class).not_to receive(:establish_connection)
+
+          %w[default Default].each do |database|
+            expect { ActiveRecord::Tasks::DatabaseTasks.drop(config_for(database, transport: transport, password: "unused")) }
+              .to raise_error(ActiveRecord::ActiveRecordError, /'default'.*db:purge.*db:schema:load/)
+              .and output(/Couldn't drop database '#{database}'/).to_stderr
+          end
+
+          expect(pg.exec("SHOW COLLECTIONS").column_values(0)).to include(marker)
+        ensure
+          pg.exec("DROP COLLECTION IF EXISTS #{marker}")
+        end
+      end
     end
   end
 
-  it "skips db:drop" do
-    tasks = described_class.new(config_for("myapp", transport: :pg))
+  it "raises for a config with no database name, and does not connect" do
+    expect_any_instance_of(described_class).not_to receive(:establish_connection)
 
-    expect { tasks.drop }.to output(/db:drop skipped: the adapter does not drop databases/).to_stdout
+    [nil, ""].each do |database|
+      expect { described_class.new(config_for(database, transport: :pg, password: "unused")).drop }
+        .to raise_error(ActiveRecord::ActiveRecordError, /no database name/)
+    end
   end
 end
