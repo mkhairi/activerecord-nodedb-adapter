@@ -9,7 +9,9 @@ comments). This list tracks the **latest upstream
 only** — resolved issues are pruned (git history and the CHANGELOG
 keep the record).
 
-Last retested: **2026-12-18** (nodedb 0.7.1). Upstream `main` at
+Last retested: **2026-12-23** (nodedb 0.7.2, `8cd9ba422`). The full suite
+passed on it. The notes below name the older builds of each entry's own
+retest. Upstream `main` at
 `8fd197474` fixes BUG-097 and BUG-098. `7e636b3ff` fixed BUG-095, so its
 note is pruned. `cab3268e4` fixed
 BUG-092 and BUG-094. `05905cb68` fixed BUG-086, BUG-090, BUG-091 and
@@ -62,6 +64,27 @@ You write idiomatic AR; the adapter swallows the workaround:
   harmless libpq stderr noise filtered by `Graph.silence_libpq_noise`.
 
 ## Requires user awareness
+
+- **`schema.rb` does not hold every index** — it holds `add_index` for
+  btree indexes and `create_fulltext_index` for lower-case, one-column
+  fulltext indexes. Vector, sparse, spatial and other indexes get a comment
+  line only, so keep their `create_*` calls in a migration. A btree index on
+  a nested field such as `$.a.b` gets a comment line too.
+- **`WHERE` predicates and `COLLATE NOCASE` are lost** — NodeDB reports
+  neither. A partial unique index reloads as a full one, so a reload can
+  reject rows.
+- **Multi-column indexes and `rename_index`** — NodeDB rejects both.
+- **After a failed `add_index(unique: true)`** — NodeDB keeps the index
+  listed as unique and does not enforce it. Run `remove_index`, remove the
+  duplicates, and add the index again.
+- **`remove_index` takes plain names only** — letters, digits, `_` and `$`,
+  and not the word `if`. Another name raises `ArgumentError`.
+- **`upsert_all` and `insert_all` with `unique_by:`** — NodeDB rejects a
+  conflict target other than the primary key.
+- **A superuser with tenants** — NodeDB shows a superuser the unique indexes
+  of every tenant. `indexes` raises when two same-named tables disagree about
+  an index name, because it cannot tell which entry is yours. `schema.rb`
+  dumps and `insert_all` raise then too. Connect as a user of one tenant.
 
 - **Timeseries columns must be declared** —
   `create_collection(engine: :timeseries)` declares only `timestamp` and
