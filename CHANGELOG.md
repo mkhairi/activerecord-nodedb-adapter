@@ -10,6 +10,19 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Fixed
+
+- The helpers of `Vector`, `FullTextSearch`, `Graph`, `Spatial`, `Bitemporal`
+  and `KV` use `with_connection`. A call on a thread with no leased
+  connection returns its connection to the pool. Before, a call held the
+  connection until the request ended, and raised with
+  `ActiveRecord.permanent_connection_checkout = :disallowed`.
+- `fts_column` and `vector_column` on a subclass no longer change its parent
+  or sibling classes. Before, `fts_search` without `column:` searched the
+  column that the first sibling declared.
+- `Graph` helpers and `graph_stats` work when `$stderr` is a `StringIO`, as in
+  RSpec's `output.to_stderr`. Before, they raised `TypeError`.
+
 ## [0.1.0.alpha.27] — 2026-12-23
 
 Tracks NodeDB upstream 0.7.2 at `8cd9ba422`. Requires NodeDB upstream

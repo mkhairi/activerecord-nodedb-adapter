@@ -12,18 +12,18 @@ module NodeDB
 
     class_methods do
       def within_distance(lat:, lon:, meters:, column: :geom)
-        col = connection.quote_column_name(column)
+        col = with_connection { |conn| conn.quote_column_name(column) }
         where(NodeDB::SQL::Spatial.within_distance(column: col, lat: lat, lon: lon, meters: meters))
       end
 
       def order_by_distance(lat:, lon:, column: :geom, as: :distance)
-        col = connection.quote_column_name(column)
+        col = with_connection { |conn| conn.quote_column_name(column) }
         expr = NodeDB::SQL::Spatial.distance_expr(column: col, lat: lat, lon: lon, as: as)
         select("*, #{expr}").order(as)
       end
 
       def within_bbox(min_lon:, min_lat:, max_lon:, max_lat:, column: :geom)
-        col = connection.quote_column_name(column)
+        col = with_connection { |conn| conn.quote_column_name(column) }
         where(NodeDB::SQL::Spatial.bbox_filter(
           column: col, min_lon: min_lon, min_lat: min_lat,
           max_lon: max_lon, max_lat: max_lat

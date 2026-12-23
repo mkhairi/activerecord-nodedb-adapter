@@ -24,27 +24,31 @@ module NodeDB
       # breaks scoped `SHOW GRAPH STATS '<name>'` lookups (bare and
       # single-quoted forms normalize correctly).
       def graph_insert_edge(from:, to:, type:, properties: {})
-        sql = NodeDB::SQL::Graph.insert_edge(
-          in_collection: table_name,
-          from: connection.quote(from),
-          to: connection.quote(to),
-          type: connection.quote(type),
-          properties_json: connection.quote(properties.to_json)
-        )
-        NodeDB::Graph.silence_libpq_noise { connection.execute(sql) }
+        with_connection do |conn|
+          sql = NodeDB::SQL::Graph.insert_edge(
+            in_collection: table_name,
+            from: conn.quote(from),
+            to: conn.quote(to),
+            type: conn.quote(type),
+            properties_json: conn.quote(properties.to_json)
+          )
+          NodeDB::Graph.silence_libpq_noise { conn.execute(sql) }
+        end
       end
 
       # Returns an Array of node ID strings reachable from `from` within
       # `depth` hops. NodeDB emits a JSON object with `nodes`/`edges` keys.
       # The starting node (`from`) is filtered out.
       def graph_traverse(from:, depth: 1, direction: :both)
-        sql = NodeDB::SQL::Graph.traverse(
-          in_collection: table_name,
-          from: connection.quote(from),
-          depth: depth,
-          direction: direction
-        )
-        raw = NodeDB::Graph.silence_libpq_noise { connection.select_all(sql) }
+        raw = with_connection do |conn|
+          sql = NodeDB::SQL::Graph.traverse(
+            in_collection: table_name,
+            from: conn.quote(from),
+            depth: depth,
+            direction: direction
+          )
+          NodeDB::Graph.silence_libpq_noise { conn.select_all(sql) }
+        end
         # pgwire returns the result as JSON text, native as a decoded Hash.
         payload = raw.first.fetch("result")
         payload = JSON.parse(payload) if payload.is_a?(String)
@@ -54,17 +58,21 @@ module NodeDB
 
       def graph_algo(algo, **options)
         sql = NodeDB::SQL::Graph.algo(table: table_name, algo: algo, **options)
-        NodeDB::Graph.silence_libpq_noise { connection.select_all(sql) }
+        with_connection do |conn|
+          NodeDB::Graph.silence_libpq_noise { conn.select_all(sql) }
+        end
       end
 
       def graph_delete_edge(from:, to:, type:)
-        sql = NodeDB::SQL::Graph.delete_edge(
-          in_collection: table_name,
-          from: connection.quote(from),
-          to: connection.quote(to),
-          type: connection.quote(type)
-        )
-        NodeDB::Graph.silence_libpq_noise { connection.execute(sql) }
+        with_connection do |conn|
+          sql = NodeDB::SQL::Graph.delete_edge(
+            in_collection: table_name,
+            from: conn.quote(from),
+            to: conn.quote(to),
+            type: conn.quote(type)
+          )
+          NodeDB::Graph.silence_libpq_noise { conn.execute(sql) }
+        end
       end
 
       # Persistent O(1) edge-store counters for this collection
@@ -82,11 +90,13 @@ module NodeDB
       #   SocialNode.graph_stats(verbose: true)
       #   SocialNode.graph_stats(as_of: 1.hour.ago.to_i * 1000)
       def graph_stats(verbose: false, as_of: nil)
-        connection.graph_stats(
-          collection: connection.quote(table_name),
-          verbose: verbose,
-          as_of: as_of
-        )
+        with_connection do |conn|
+          conn.graph_stats(
+            collection: conn.quote(table_name),
+            verbose: verbose,
+            as_of: as_of
+          )
+        end
       end
     end
 
@@ -95,22 +105,26 @@ module NodeDB
 
     # Redirect fd 2 to a pipe, run the block, then re-emit any captured
     # lines that don't match LIBPQ_NOISE_RE. Real warnings still surface.
+    # STDERR is fd 2. $stderr can be a StringIO, which cannot reopen on a pipe.
+    # Surviving lines go to $stderr, also when $stderr is not fd 2. That
+    # includes fd 2 output of other threads and child processes in the block.
     # Serialized process-wide: libpq writes to fd 2 from C, so redirection
     # is global; the mutex stops concurrent calls clobbering each other,
     # and the drain thread keeps a chatty block from filling the pipe.
     # ponytail: global mutex; revisit if graph QPS matters
+    # rubocop:disable Style/GlobalStdStream
     def self.silence_libpq_noise
       SILENCE_MUTEX.synchronize do
         r, w = IO.pipe
         drained = +""
         drainer = Thread.new { drained << r.read }
-        original = $stderr.dup
-        $stderr.reopen(w)
+        original = STDERR.dup
+        STDERR.reopen(w)
         w.close
         begin
           yield
         ensure
-          $stderr.reopen(original)
+          STDERR.reopen(original)
           original.close
           drainer.join
           r.close
@@ -120,5 +134,6 @@ module NodeDB
         end
       end
     end
+    # rubocop:enable Style/GlobalStdStream
   end
 end

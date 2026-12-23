@@ -48,6 +48,45 @@ RSpec.describe NodeDB::FullTextSearch, :integration do
     expect(TestPost.fts_search("nonexistent zzzzz", limit: 10)).to eq([])
   end
 
+  it "keeps the columns of sibling classes apart" do
+    other = "#{collection_name}_s"
+    conn.create_fts(other, fulltext: [:title, :body]) do |t|
+      t.column :id, "TEXT PRIMARY KEY"
+      t.text :title
+      t.text :body
+    end
+    conn.execute("INSERT INTO #{other} (id, title, body) VALUES ('p1', 'neural', 'gardening')")
+    parent = Class.new(ActiveRecord::Base) do
+      self.abstract_class = true
+      include NodeDB::FullTextSearch
+    end
+    by_title, by_body = [:title, :body].map do |column|
+      Class.new(parent) do
+        self.table_name = other
+        fts_column column
+      end
+    end
+
+    expect([by_title, by_body].map { |m| m.fts_search("neural") }).to eq([[{"id" => "p1"}], []])
+    expect([by_title, by_body].map { |m| m.fts_search("gardening") }).to eq([[], [{"id" => "p1"}]])
+    expect(parent._fts_columns).to eq({})
+  ensure
+    conn.drop_collection(other, if_exists: true)
+  end
+
+  it "adds a column to the columns its parent declares" do
+    parent = Class.new(ActiveRecord::Base) do
+      self.abstract_class = true
+      include NodeDB::FullTextSearch
+
+      fts_column :title
+    end
+    child = Class.new(parent) { fts_column :body }
+
+    expect(child._fts_columns.keys).to eq([:title, :body])
+    expect(parent._fts_columns.keys).to eq([:title])
+  end
+
   it "drop_fulltext_index is a no-op when the index is gone" do
     expect { conn.drop_fulltext_index("#{collection_name}_body_ft") }
       .not_to raise_error
