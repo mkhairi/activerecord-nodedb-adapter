@@ -111,6 +111,11 @@ You write idiomatic AR; the adapter swallows the workaround:
     which rows `insert_all` skipped.
   - A raw `connection.insert` that sets the key returns `nil`.
   - A `returning:` list other than the primary key raises.
+- **`count`, `distinct` and `size` on an unloaded relation raise on
+  `within_bbox` and `within_distance`** — NodeDB rejects an aggregate or a
+  DISTINCT over a spatial filter. Use `.pluck(:id).size`. `count` with no
+  argument also raises on `order_by_distance`.
+  [spatial.md](spatial.md#limits) lists the other limits.
 - **Native connections run without prepared statements** — the native
   shim has no `prepare`.
 - **`joins(...).update_all` raises** — on AR 8.1 it emits
