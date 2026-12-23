@@ -4,10 +4,12 @@ module ActiveRecord
       module Type
         # Cast for NodeDB GEOMETRY columns.
         #
-        # Currently a thin string passthrough — we keep WKT round-tripping
-        # ("POINT(lon lat)") and let the caller wrap with ST_GeomFromText
-        # in INSERTs. Replace with rgeo-feature parsing when the caller
-        # side is ready for typed geometry objects.
+        # Currently a thin string passthrough. NodeDB parses the string on
+        # write: WKT ("POINT(lon lat)") or GeoJSON, with no ST_GeomFromText.
+        # A read returns GeoJSON. An undeclared field of a schemaless
+        # collection is not parsed, and reads back as it was written. Replace
+        # with rgeo-feature parsing when the caller side is ready for typed
+        # geometry objects.
         class Geometry < ActiveModel::Type::Value
           def initialize(sql_type: nil)
             super()

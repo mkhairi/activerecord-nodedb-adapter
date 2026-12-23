@@ -408,7 +408,7 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::DatabaseTasks do
 
           %w[default Default].each do |database|
             expect { ActiveRecord::Tasks::DatabaseTasks.drop(config_for(database, transport: transport, password: "unused")) }
-              .to raise_error(ActiveRecord::ActiveRecordError, /'default'.*db:purge.*db:schema:load/)
+              .to raise_error(ActiveRecord::ActiveRecordError, /'default'.*db:purge.*db:schema:load.*no row policies.*KNOWN_ISSUES/)
               .and output(/Couldn't drop database '#{database}'/).to_stderr
           end
 

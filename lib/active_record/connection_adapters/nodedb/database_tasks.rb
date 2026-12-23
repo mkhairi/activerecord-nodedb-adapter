@@ -44,7 +44,9 @@ module ActiveRecord
           if name.casecmp?(MAINTENANCE_DATABASE)
             raise ActiveRecord::ActiveRecordError,
               "NodeDB does not drop its built-in '#{MAINTENANCE_DATABASE}' database. To empty and rebuild it, " \
-              "run `bin/rails db:purge`, then `bin/rails db:schema:load`."
+              "run `bin/rails db:purge`, then `bin/rails db:schema:load`. " \
+              "`schema.rb` holds no row policies, so every row is then visible until you create them again. " \
+              "See docs/KNOWN_ISSUES.md in activerecord-nodedb-adapter."
           end
 
           establish_connection(configuration_hash.merge(database: MAINTENANCE_DATABASE))
