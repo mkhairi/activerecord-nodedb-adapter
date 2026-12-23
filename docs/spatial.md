@@ -3,7 +3,7 @@
 NodeDB spatial uses R*-tree indexing, geohash, H3, and OGC predicates
 compatible with PostGIS function names.
 
-> **Status on NodeDB 0.7.2 (`8cd9ba422`):** geometry writes, the read
+> **Status on NodeDB 0.7.2 (`c813428a0`):** geometry writes, the read
 > accessors (`ST_AsText`, `ST_X`, `ST_Y`) and the three helpers below work
 > over pgwire and native. Some relation methods raise. See
 > [Limits](#limits).
@@ -67,7 +67,7 @@ and that row sorts last.
 
 ### Limits
 
-Measured on `8cd9ba422` over pgwire and native, on spatial,
+Measured on `c813428a0` over pgwire and native, on spatial,
 document_strict and columnar collections.
 
 | Call | `within_bbox`, `within_distance` | `order_by_distance` |
