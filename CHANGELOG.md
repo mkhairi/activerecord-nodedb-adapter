@@ -50,6 +50,17 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ### Fixed
 
+- `with_advisory_lock` kept the held locks per fiber, for all connections. A
+  lock on one database let a nested call with the same name run on another
+  database, without a lock there. The adapter now keeps them per connection. A
+  nested call in another fiber of the same thread no longer waits for its own
+  lock.
+- **A nested `with_advisory_lock` for the same name on another connection now
+  waits**, also in the same thread and for the same database. Without
+  `timeout_seconds:`, it waits until the lock is stale, one hour by default.
+  Use the connection that holds the lock, or pass `timeout_seconds:`.
+- A forked child that left a `with_advisory_lock` block removed the lock of its
+  parent.
 - A rollback of a `change` migration drops what `create_collection`,
   `create_timeseries`, `create_kv`, `create_columnar`, `create_spatial`,
   `create_document_strict`, `create_fts`, `create_vector_index`,
