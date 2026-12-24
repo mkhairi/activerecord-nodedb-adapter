@@ -42,12 +42,33 @@ ids = Post.fts_search("machine learning").map { |r| r["id"] }
 Post.where(id: ids)
 ```
 
+## Scopes
+
+`fts_search` applies the scope it is called on: `where`, `none`, a
+`default_scope` and the type of an STI subclass. It keeps the order of the
+scope.
+
+```ruby
+Post.where(tenant_id: 1).fts_search("machine learning")
+```
+
+A scope with a limit, an offset, a join, a group, `having`, `distinct`, a
+custom `from`, a lock, a CTE, or `includes` with references raises
+`ArgumentError`. Use the `limit:` argument for a limit. A `select` in the scope
+is ignored, so an order by one of its aliases raises
+`ActiveRecord::StatementInvalid`.
+
+NodeDB rejects a subquery next to `text_match`, so
+`Post.where(author_id: Author.select(:id)).fts_search(...)` raises
+`ActiveRecord::StatementInvalid`. Load the ids first and pass them as an Array.
+
 ## SQL emitted
 
 ```sql
-SELECT id FROM "posts" WHERE text_match(body, 'machine learning') LIMIT 20
-SELECT id FROM "posts" WHERE text_match(title, 'deep learning') LIMIT 5
-SELECT id FROM "posts" WHERE text_match(body, 'nural networks', fuzzy => true) LIMIT 10
+SELECT id FROM "posts" WHERE (text_match(body, 'machine learning')) LIMIT 20
+SELECT id FROM "posts" WHERE (text_match(title, 'deep learning')) LIMIT 5
+SELECT id FROM "posts" WHERE (text_match(body, 'nural networks', fuzzy => true)) LIMIT 10
+SELECT id FROM "posts" WHERE ("posts"."tenant_id" = 1) AND (text_match(body, 'machine learning')) LIMIT 20
 ```
 
 ## Language support

@@ -10,6 +10,23 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Security
+
+- `fts_search` and `search_vector` ignored the scope they were called on.
+  `Model.where(tenant_id: 1).fts_search(...)` returned rows of every tenant. A
+  `default_scope` and `Model.none` were ignored too. The same is true for
+  `as_of`, `versions`, `history`, `kv_get` and `kv_exists?`. `kv_delete`
+  deleted rows outside the scope, and `kv_set` overwrote them. All earlier
+  releases are affected. The helpers now apply the scope. Upgrade if a scope
+  limits which rows a user can see.
+- **Breaking**: these helpers raise `ArgumentError` on a scope with a limit, an
+  offset, a join, a group, `having`, `distinct`, a custom `from`, a lock, a
+  CTE, or `includes` with references. `kv_set` raises on a scope with
+  conditions, which includes a `default_scope`, `none` and an STI subclass. Use
+  `unscoped { ... }`, or `create!` with the tenant column.
+- **Breaking**: `kv_delete` returns the number of deleted rows. It returned the
+  raw result object.
+
 ### Breaking
 
 - A rollback of a `change` migration that calls `drop_collection`,
@@ -25,6 +42,7 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 - The schema dumper writes `create_vector_index` for a vector index that
   holds a vector. An empty index still gets a comment line, because NodeDB
   does not report its metric.
+- `fts_search` and `as_of` keep the order of the scope.
 
 ### Added
 
@@ -48,6 +66,7 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 - The README no longer recommends `engine_options: { retention: "7d" }` on a
   timeseries collection. NodeDB ignores it.
+- The `graph_*` helpers work on the whole collection and ignore the scope.
 
 ## [0.1.0.alpha.32] — 2026-12-25
 

@@ -21,8 +21,8 @@ end
 A schemaless collection needs a vector index before `search_vector`
 runs. With no index, `search_vector` raises
 `ActiveRecord::StatementInvalid` with `vector index on '<collection>'
-(<column>) does not exist`. With `filter:` it raises no error. It
-returns the squared L2 distance and a `nil` `surrogate`. An index created
+(<column>) does not exist`. With `filter:`, or on a scope with conditions,
+it raises no error. It returns the squared L2 distance and a `nil` `surrogate`. An index created
 after the rows exist covers those rows. A `document_strict` collection
 with a declared `VECTOR(n)` column needs no index (checked in psql).
 
@@ -66,6 +66,24 @@ schemaless collection, NodeDB's `SEARCH ... USING VECTOR()` result also
 carries the document's other fields. The hashes leave them out. Look up
 content with a follow-up query when needed.
 
+### Scopes
+
+`search_vector` applies the conditions of the scope it is called on: `where`,
+`none`, a `default_scope` and the type of an STI subclass. `filter:` is joined
+to them with `AND`. The distance replaces the order of the scope.
+
+`filter:` is raw SQL. Never build it from user input. An unbalanced parenthesis
+in it can leave the scope.
+
+```ruby
+Article.where(tenant_id: 1).search_vector(:embedding, query_embedding, limit: 5)
+```
+
+A scope with a limit, an offset, a join, a group, `having`, `distinct`, a
+custom `from`, a lock, a CTE, or `includes` with references raises
+`ArgumentError`. Use the `limit:` argument for a limit. A `select` in the scope
+is ignored.
+
 `search_vector` quotes the collection name and emits the column name
 without quotes. NodeDB folds an unquoted name to lower case, so
 `search_vector` does not find a column with upper-case letters in its
@@ -75,11 +93,12 @@ name.
 
 ```sql
 SEARCH "articles" USING VECTOR(embedding, ARRAY[0.1, 0.2, ...], 10)
-SELECT *, vector_distance(embedding, ARRAY[0.1, 0.2, ...]) AS distance FROM "articles" WHERE (published = true) ORDER BY vector_distance(embedding, ARRAY[0.1, 0.2, ...]) LIMIT 5
+SELECT *, vector_distance(embedding, ARRAY[0.1, 0.2, ...]) AS distance FROM "articles" WHERE ((published = true)) ORDER BY vector_distance(embedding, ARRAY[0.1, 0.2, ...]) LIMIT 5
 ```
 
-NodeDB rejects a `SEARCH` statement with a trailing `WHERE`, so a
-filtered search emits the `SELECT` that `SEARCH` rewrites into.
+NodeDB rejects a `SEARCH` statement with a trailing `WHERE`, so a search with
+`filter:`, or on a scope with conditions, emits the `SELECT` that `SEARCH`
+rewrites into.
 
 ## Index options
 

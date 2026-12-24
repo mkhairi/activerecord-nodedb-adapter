@@ -13,6 +13,10 @@ module NodeDB
   # predicate filters rows server-side, so the previous bm25-score
   # null-drop workaround is gone. Look up the
   # full record via Model.where("id = ?", id).first if you need the body.
+  #
+  # The search applies the scope it is called on, and keeps its order:
+  #
+  #   Post.where(tenant_id: 1).fts_search("machine learning")
   module FullTextSearch
     extend ActiveSupport::Concern
 
@@ -26,19 +30,15 @@ module NodeDB
       end
 
       def fts_search(query, column: _fts_columns.keys.first, limit: 20, fuzzy: false)
-        with_connection do |conn|
-          col = column.to_s
-          quoted_q = conn.quote(query)
-          fuzzy_opts = fuzzy ? ", fuzzy => true" : ""
+        relation = NodeDB::RowScope.check(all, :fts_search, limit_argument: true)
+        quoted_q = with_connection { |conn| conn.quote(query) }
+        fuzzy_opts = fuzzy ? ", fuzzy => true" : ""
 
-          # text_match() filters server-side, so just project the id.
-          sql = "SELECT id " \
-                "FROM #{quoted_table_name} " \
-                "WHERE text_match(#{col}, #{quoted_q}#{fuzzy_opts}) " \
-                "LIMIT #{limit.to_i}"
+        # text_match() filters server-side, so just project the id.
+        hits = relation.where(Arel.sql("text_match(#{column}, #{quoted_q}#{fuzzy_opts})"))
+          .limit(limit.to_i)
 
-          conn.select_all(sql).to_a.map { |row| {"id" => row["id"]} }
-        end
+        NodeDB::RowScope.select_all(hits, "id").map { |row| {"id" => row["id"]} }
       end
     end
   end
