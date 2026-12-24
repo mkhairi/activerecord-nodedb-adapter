@@ -10,6 +10,11 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+## [0.1.0.alpha.33] — 2026-12-25
+
+Tracks NodeDB upstream 0.7.2 at `6dc90172e`. Requires NodeDB upstream
+`main` at `6dc90172e` or newer and `nodedb-ruby >= 0.1.0.alpha.23`.
+
 ### Security
 
 - `fts_search` and `search_vector` ignored the scope they were called on.
@@ -39,6 +44,8 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ### Changed
 
+- Requires `nodedb-ruby >= 0.1.0.alpha.23`, which fixes errors and hangs of the
+  `:native` transport.
 - The schema dumper writes `create_vector_index` for a vector index that
   holds a vector. An empty index still gets a comment line, because NodeDB
   does not report its metric.

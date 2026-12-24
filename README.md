@@ -2,9 +2,9 @@
 
 > ## ⚠️ ALPHA — DO NOT USE IN PRODUCTION
 >
-> Version: **`0.1.0.alpha.32`**. Requires NodeDB **0.7.2**, upstream
+> Version: **`0.1.0.alpha.33`**. Requires NodeDB **0.7.2**, upstream
 > `main` at `6dc90172e` or newer, and
-> `nodedb-ruby >= 0.1.0.alpha.22`.
+> `nodedb-ruby >= 0.1.0.alpha.23`.
 >
 > This adapter is **experimental and unaudited**. It has **never been used or
 > tested in any production environment**. The migration DSL, model concerns,
