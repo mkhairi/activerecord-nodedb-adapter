@@ -41,9 +41,9 @@ handling and SQL building.
 | ----------------- | ----- |
 | AR base adapter   | Working — extends PostgreSQLAdapter, prepared statements on over pgwire |
 | Migration DSL     | Working — `create_collection` (with `bitemporal:` flag), `create_vector_index`, `drop_collection` |
-| Model concerns    | Vector, SparseVector, Graph (with `graph_stats`), Timeseries, Spatial, KV, FTS |
+| Model concerns    | Vector, SparseVector, Graph (with `graph_stats`), Timeseries, Spatial, KV, FTS, HybridSearch |
 | Ops surface       | `show_stats` / `show_metrics` / `show_memory` / `show_roles` / `show_tenant` / `show_tenants` / `set_tenant` |
-| Test suite        | 649 examples against live NodeDB on `6dc90172e` |
+| Test suite        | 691 examples against live NodeDB on `6dc90172e` |
 | Rails versions    | 8.1, checked on 8.1.4.1 |
 | Ruby versions     | 4.0+ (developed on 4.0.1) |
 | NodeDB versions   | **0.7.2**, `main` at `6dc90172e` or newer (latest retest 2026-12-24) |
@@ -192,6 +192,24 @@ hits.first.search_score  # => Float
 
 The result is a relation of records, best match first. See
 [`docs/sparse_vector.md`](docs/sparse_vector.md).
+
+### Hybrid search
+
+```ruby
+class Doc < ApplicationRecord
+  include NodeDB::Vector
+  include NodeDB::FullTextSearch
+  include NodeDB::HybridSearch
+  vector_column :embedding, dim: 384
+  fts_column :body
+end
+
+Doc.where(topic: "db").hybrid_search("raft quorum", embedding: query_embedding, limit: 10)
+```
+
+NodeDB fuses the vector rank and the text rank (`rrf_score`). The result is a
+relation of records with `search_score`. See
+[`docs/hybrid_search.md`](docs/hybrid_search.md).
 
 ### Graph
 
@@ -625,7 +643,7 @@ end
 - [x] Quoting hooks: `Array<Numeric>` → VECTOR literal, `Hash` → JSON literal
 - [x] `connection.with_settings { … }` block for scoped session vars
 - [x] Model concerns: `NodeDB::Vector`, `SparseVector`, `Graph`, `Timeseries`,
-      `Spatial`, `KV`, `FullTextSearch`
+      `Spatial`, `KV`, `FullTextSearch`, `HybridSearch`
 - [x] `record.destroy` persists transactionally with no adapter override
 - [x] `Graph.silence_libpq_noise` filter for harmless libpq stderr warnings
 - [x] `create_fts(name, fulltext: [...])` — document_strict collection + `CREATE FULLTEXT INDEX` (NodeDB removed the `fts` engine)

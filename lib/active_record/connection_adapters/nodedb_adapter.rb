@@ -27,6 +27,7 @@ require_relative "nodedb/kv"
 require_relative "nodedb/full_text_search"
 require_relative "nodedb/search_score"
 require_relative "nodedb/sparse_vector"
+require_relative "nodedb/hybrid_search"
 
 module ActiveRecord
   module ConnectionAdapters

@@ -69,6 +69,7 @@ keeps types, sequences and functions.
 | Spatial | `NodeDB::Spatial` | [spatial.md](spatial.md) |
 | Key-Value | `NodeDB::KV` | [kv.md](kv.md) |
 | Full-Text Search | `NodeDB::FullTextSearch` | [full_text_search.md](full_text_search.md) |
+| Hybrid search (vector and text) | `NodeDB::HybridSearch` | [hybrid_search.md](hybrid_search.md) |
 | Columnar (analytics) | plain ActiveRecord | [columnar.md](columnar.md) |
 | Bitemporal (versioned rows) | plain ActiveRecord + raw autocommit writes | [bitemporal.md](bitemporal.md) |
 

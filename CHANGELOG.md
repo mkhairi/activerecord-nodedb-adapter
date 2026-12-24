@@ -55,6 +55,9 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   `ArgumentError`. See `docs/sparse_vector.md`.
 - `t.sparse_vector :terms` and `add_column :docs, :terms, :sparse_vector` in
   migrations.
+- `NodeDB::HybridSearch`: `hybrid_search(query, embedding:, limit:)` ranks by
+  vector distance and BM25 text score in one query, and returns a relation of
+  records, best match first, with `search_score`. See `docs/hybrid_search.md`.
 - A `SPARSEVECTOR` column reports `SPARSEVECTOR` as its `sql_type`. It was
   `text`.
 

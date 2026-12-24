@@ -14,6 +14,7 @@ RSpec.shared_context "ranked collection" do
       include NodeDB::Vector
       include NodeDB::FullTextSearch
       include NodeDB::SparseVector
+      include NodeDB::HybridSearch
 
       vector_column :embedding, dim: 3
       fts_column :body
