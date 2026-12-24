@@ -10,10 +10,13 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+## [0.1.0.alpha.32] — 2026-12-25
+
+Tracks NodeDB upstream 0.7.2 at `6dc90172e`. Requires NodeDB upstream
+`main` at `6dc90172e` or newer and `nodedb-ruby >= 0.1.0.alpha.22`.
+
 ### Changed
 
-- Tracks NodeDB upstream 0.7.2 at `6dc90172e`. Requires NodeDB upstream
-  `main` at `6dc90172e` or newer.
 - A failed `add_index(unique: true)` no longer leaves an index behind, so do
   not call `remove_index` after it. The change comes from the server.
 - `within_distance` finds points across the antimeridian. The change comes
