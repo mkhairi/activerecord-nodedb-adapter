@@ -9,6 +9,9 @@ module NodeDB
   #   SocialNode.graph_insert_edge(from: "alice", to: "bob", type: "knows", properties: { since: 2020 })
   #   SocialNode.graph_traverse(from: "alice", depth: 2)
   #   SocialNode.graph_algo(:pagerank, damping: 0.85, iterations: 20)
+  #
+  # The graph_* helpers work on the nodes and edges of the whole collection.
+  # They ignore the scope they are called on, also a `default_scope`.
   module Graph
     extend ActiveSupport::Concern
 

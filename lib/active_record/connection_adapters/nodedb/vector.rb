@@ -26,15 +26,33 @@ module NodeDB
       # document_strict and vector-engine collections.
       # The column name goes out without quotes, and NodeDB folds it to lower
       # case. A column with upper-case letters in its name is not found.
+      #
+      # The search applies the conditions of the scope it is called on. The
+      # distance replaces the order of the scope. A scope with conditions, or
+      # a `filter:`, needs the SELECT that SEARCH rewrites into, because
+      # SEARCH takes no WHERE clause.
       def search_vector(column, embedding, limit: 10, filter: nil)
-        sql = NodeDB::SQL::Vector.search(
+        relation = NodeDB::RowScope.check(all, :search_vector, limit_argument: true)
+        # Also checks the embedding for the SELECT below.
+        search = NodeDB::SQL::Vector.search(
           table: quoted_table_name,
           column: column.to_s,
           embedding: embedding,
-          limit: limit,
-          filter: filter
+          limit: limit
         )
-        with_connection { |conn| conn.select_all(sql) }.map do |row|
+        rows = if filter || !relation.where_clause.empty?
+          distance = "vector_distance(#{column}, ARRAY[#{Array(embedding).map { |v| Float(v) }.join(", ")}])"
+          # The parentheses turn a filter that ends in a `--` comment, or an
+          # empty one, into a parse error. Without them the comment drops
+          # ORDER BY and LIMIT.
+          relation = relation.where(Arel.sql("(#{filter})")) if filter
+          NodeDB::RowScope.select_all(
+            relation.reorder(Arel.sql(distance)).limit(limit.to_i), "*, #{distance} AS distance"
+          )
+        else
+          with_connection { |conn| conn.select_all(search) }
+        end
+        rows.map do |row|
           {
             "id" => row["id"],
             "surrogate" => row["_surrogate"] && Integer(row["_surrogate"]),

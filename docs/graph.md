@@ -45,6 +45,10 @@ SocialNode.graph_algo(:sssp, from: "alice")    # hop distance from one node
 SocialNode.graph_delete_edge(from: "alice", to: "bob", type: "follows")
 ```
 
+The `graph_*` helpers work on the nodes and edges of the whole collection.
+They cannot apply a row scope, so `SocialNode.where(tenant_id: 1).graph_traverse(...)`
+returns nodes of every tenant. A `default_scope` is ignored too.
+
 ## Edge-store counters
 
 Persistent O(1) counters per collection via `SHOW GRAPH STATS`:

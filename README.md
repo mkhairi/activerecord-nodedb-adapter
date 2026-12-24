@@ -43,7 +43,7 @@ handling and SQL building.
 | Migration DSL     | Working — `create_collection` (with `bitemporal:` flag), `create_vector_index`, `drop_collection` |
 | Model concerns    | Vector, Graph (with `graph_stats`), Timeseries, Spatial, KV, FTS |
 | Ops surface       | `show_stats` / `show_metrics` / `show_memory` / `show_roles` / `show_tenant` / `show_tenants` / `set_tenant` |
-| Test suite        | 502 examples against live NodeDB on `6dc90172e` |
+| Test suite        | 564 examples against live NodeDB on `6dc90172e` |
 | Rails versions    | 8.1, checked on 8.1.4.1 |
 | Ruby versions     | 4.0+ (developed on 4.0.1) |
 | NodeDB versions   | **0.7.2**, `main` at `6dc90172e` or newer (latest retest 2026-12-24) |
@@ -168,6 +168,8 @@ end
 
 Article.search_vector(:embedding, query_embedding, limit: 10)
 # => [{ "surrogate" => 12, "distance" => 0.043 }, ...]
+
+Article.where(tenant_id: 1).search_vector(:embedding, query_embedding)  # applies the scope
 ```
 
 The result rows expose NodeDB's internal surrogate IDs and the distance
@@ -239,6 +241,9 @@ KvSession.kv_set("sess_abc", "token-xyz", ttl: 3600)
 KvSession.kv_get("sess_abc")  # => "token-xyz"
 ```
 
+`kv_get`, `kv_exists?` and `kv_delete` apply the scope. `kv_set` raises on a
+scope with conditions.
+
 ### Full-text search
 
 ```ruby
@@ -249,6 +254,7 @@ end
 
 Post.fts_search("machine learning", limit: 20)
 Post.fts_search("nural networks", fuzzy: true)
+Post.where(tenant_id: 1).fts_search("machine learning")  # applies the scope
 ```
 
 ### Bitemporal collections
@@ -279,9 +285,9 @@ AuditLog.history("log-42")       # one record's version trail
 AuditLog.as_of(1.hour.ago)       # rows current at that instant (Time or ms)
 ```
 
-Time-travel rows come back as `Array<Hash>` — the `AS OF SYSTEM TIME`
-scan suffix doesn't compose with AR relations, and history rows carry
-the extra `_ts_system` column.
+Time-travel rows come back as `Array<Hash>`, because history rows carry
+the extra `_ts_system` column. The helpers apply the scope. In `versions`
+and `history`, the scope filters each version on its own values.
 
 ## Idiomatic querying
 

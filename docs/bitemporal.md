@@ -34,8 +34,7 @@ conn.select_all("SELECT * FROM audit_logs AS OF SYSTEM TIME NULL").to_a
 conn.select_all("SELECT * FROM audit_logs AS OF SYSTEM TIME #{1.hour.ago.to_i * 1000}").to_a
 ```
 
-`AS OF SYSTEM TIME` is a FROM-clause suffix — it doesn't compose with
-AR relations, so history rows come back as hashes. `WHERE`, `ORDER BY`,
+`AS OF SYSTEM TIME` is a FROM-clause suffix. `WHERE`, `ORDER BY`,
 `GROUP BY` and computed columns work in the SQL.
 
 ## Writes
@@ -54,6 +53,30 @@ AuditLog.versions        # full audit trail, oldest first
 AuditLog.history("l-42") # one record's trail
 AuditLog.as_of(1.hour.ago)
 ```
+
+The rows come back as hashes.
+
+### Scopes
+
+The three helpers apply the conditions of the scope they are called on:
+`where`, `none`, a `default_scope` and the type of an STI subclass.
+
+```ruby
+AuditLog.where(actor: "alice").as_of(1.hour.ago)
+AuditLog.where(actor: "alice").versions
+```
+
+In `versions` and `history`, the scope filters each version on its own values.
+A record that changed from `actor: "alice"` to `actor: "bob"` gives only the
+versions with `alice`. So a trail on a scope can have gaps.
+
+`as_of` keeps the order of the scope. `versions` and `history` ignore it and
+stay oldest first.
+
+A scope with a limit, an offset, a join, a group, `having`, `distinct`, a
+custom `from`, a lock, a CTE, or `includes` with references raises
+`ArgumentError`. A `select` in the scope is ignored, so `as_of` on an order by
+one of its aliases raises `ActiveRecord::StatementInvalid`.
 
 ## Drop and recreate
 
