@@ -9,7 +9,7 @@ comments). This list tracks the **latest upstream
 only** — resolved issues are pruned (git history and the CHANGELOG
 keep the record).
 
-Last retested: **2026-12-24** (nodedb 0.7.2, `c813428a0`). The full suite
+Last retested: **2026-12-24** (nodedb 0.7.2, `6dc90172e`). The full suite
 passed on it. The notes below name the older builds of each entry's own
 retest. Upstream `main` at
 `8fd197474` fixes BUG-097 and BUG-098. `7e636b3ff` fixed BUG-095, so its
@@ -122,9 +122,6 @@ You write idiomatic AR; the adapter swallows the workaround:
   neither. A partial unique index reloads as a full one, so a reload can
   reject rows.
 - **Multi-column indexes and `rename_index`** — NodeDB rejects both.
-- **After a failed `add_index(unique: true)`** — NodeDB keeps the index
-  listed as unique and does not enforce it. Run `remove_index`, remove the
-  duplicates, and add the index again.
 - **`remove_index` takes plain names only** — letters, digits, `_` and `$`,
   and not the word `if`. Another name raises `ArgumentError`.
 - **`upsert_all` and `insert_all` with `unique_by:`** — NodeDB rejects a

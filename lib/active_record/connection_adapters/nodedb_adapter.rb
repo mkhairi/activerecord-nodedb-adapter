@@ -223,8 +223,8 @@ module ActiveRecord
         BASE_TYPE_OIDS.each { |oid, name| m.alias_type(oid, name) }
       end
 
-      # NodeDB stores the text of an inline '\x...' literal, not the bytes it
-      # stands for. It reads X'...' as bytes, over pgwire and native alike.
+      # NodeDB reads X'...' as bytes, over pgwire and native alike. Builds before
+      # 6dc90172e stored the text of an inline '\x...' literal.
       def quoted_binary(value) # :nodoc:
         "X'#{value.to_s.unpack1("H*")}'"
       end

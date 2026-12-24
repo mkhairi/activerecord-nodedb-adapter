@@ -82,6 +82,33 @@ RSpec.describe "Model concerns and the connection lease", :integration do
     expect(box.map(&:id)).to eq(["near"])
   end
 
+  %w[pg native].each do |transport|
+    context "over #{transport}" do
+      before(:all) do
+        next unless NODEDB_AVAILABLE
+
+        uri = URI.parse(NodedbHelper::NODEDB_URL)
+        ActiveRecord::Base.establish_connection(
+          adapter: "nodedb", host: uri.host,
+          port: (transport == "native") ? NodedbHelper::NATIVE_PORT : (uri.port || 6432),
+          database: NodedbHelper::NODEDB_DATABASE, username: uri.user, password: uri.password, transport: transport
+        )
+      end
+
+      after(:all) { NodedbHelper.connect! if NODEDB_AVAILABLE }
+
+      it "Spatial within_distance finds a point across the antimeridian" do
+        conn.execute("CREATE COLLECTION #{name} (id TEXT PRIMARY KEY, geom GEOMETRY) WITH (engine='spatial')")
+        conn.execute("INSERT INTO #{name} (id, geom) VALUES " \
+          "('across', ST_MakePoint(-179.0, 0.0)), ('same', ST_MakePoint(178.0, 0.0)), " \
+          "('far', ST_MakePoint(0.0, 0.0))")
+        places = model(NodeDB::Spatial)
+
+        expect(places.within_distance(lat: 0.0, lon: 179.0, meters: 300_000).map(&:id).sort).to eq(%w[across same])
+      end
+    end
+  end
+
   it "Bitemporal releases the connection" do
     conn.create_collection(name, engine: :document_strict, bitemporal: true, id: false) do |t|
       t.text :id, primary_key: true

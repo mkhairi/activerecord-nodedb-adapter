@@ -300,7 +300,7 @@ RSpec.describe "Index reflection", :integration do
         name = "u_#{suffix}"
         expect { conn.add_index(table, :a, unique: true, name: name) }.to raise_error(ActiveRecord::RecordNotUnique)
 
-        conn.remove_index(table, name: name)
+        expect(names(table)).to eq([])
         conn.execute("DELETE FROM #{table} WHERE id = '2'")
         conn.add_index(table, :a, unique: true, name: name)
 

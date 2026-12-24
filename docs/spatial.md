@@ -3,7 +3,7 @@
 NodeDB spatial uses R*-tree indexing, geohash, H3, and OGC predicates
 compatible with PostGIS function names.
 
-> **Status on NodeDB 0.7.2 (`c813428a0`):** geometry writes, the read
+> **Status on NodeDB 0.7.2 (`6dc90172e`):** geometry writes, the read
 > accessors (`ST_AsText`, `ST_X`, `ST_Y`) and the three helpers below work
 > over pgwire and native. Some relation methods raise. See
 > [Limits](#limits).
@@ -67,7 +67,7 @@ and that row sorts last.
 
 ### Limits
 
-Measured on `c813428a0` over pgwire and native, on spatial,
+Measured on `6dc90172e` over pgwire and native, on spatial,
 document_strict and columnar collections.
 
 | Call | `within_bbox`, `within_distance` | `order_by_distance` |
@@ -101,14 +101,9 @@ Place.within_bbox(min_lon: 170, min_lat: -10, max_lon: 180, max_lat: 10)
   .or(Place.within_bbox(min_lon: -180, min_lat: -10, max_lon: -170, max_lat: 10))
 ```
 
-`within_distance` misses points on the other side of the antimeridian.
-`ST_Distance` measures across it, so compare the distance instead:
+`within_distance` finds points on both sides of the antimeridian.
 
-```ruby
-Place.where("ST_Distance(geom, ST_Point(179.0, 0.0)) <= 300000")
-```
-
-Both antimeridian queries read every row and use no spatial index. NodeDB
+The two-box query reads every row and uses no spatial index. NodeDB
 uses the index only for one `ST_DWithin` or `ST_Intersects` call, alone or
 under `AND`.
 
