@@ -14,6 +14,7 @@ require_relative "nodedb/native_pg_compat"
 require_relative "nodedb/session_settings"
 require_relative "nodedb/advisory_locks"
 require_relative "nodedb/type/vector"
+require_relative "nodedb/type/sparse_vector"
 require_relative "nodedb/type/geometry"
 require_relative "nodedb/type/json"
 require_relative "nodedb/row_scope"
@@ -24,6 +25,9 @@ require_relative "nodedb/bitemporal"
 require_relative "nodedb/spatial"
 require_relative "nodedb/kv"
 require_relative "nodedb/full_text_search"
+require_relative "nodedb/search_score"
+require_relative "nodedb/sparse_vector"
+require_relative "nodedb/hybrid_search"
 
 module ActiveRecord
   module ConnectionAdapters
@@ -80,9 +84,10 @@ module ActiveRecord
       end
 
       # NodeDB rejects PostgreSQL's `character varying`. It accepts
-      # `varchar` and `varchar(n)`.
+      # `varchar` and `varchar(n)`. `sparse_vector` is for `add_column` and
+      # `t.column`.
       def self.native_database_types # :nodoc:
-        @nodedb_native_database_types ||= super.merge(string: {name: "varchar"})
+        @nodedb_native_database_types ||= super.merge(string: {name: "varchar"}, sparse_vector: {name: "SPARSEVECTOR"})
       end
 
       # Timestamp types whose precision suffix NodeDB rejects.
@@ -99,11 +104,11 @@ module ActiveRecord
       # Let Rails generators accept NodeDB column types
       # (GeneratedAttribute.valid_type? consults the adapter class).
       def self.valid_type?(type)
-        type == :vector || type == :geometry || super
+        type == :vector || type == :sparse_vector || type == :geometry || super
       end
 
       def valid_type?(type)
-        type == :vector || type == :geometry || super
+        type == :vector || type == :sparse_vector || type == :geometry || super
       end
 
       # NodeDB server version extracted from SELECT version().
@@ -595,10 +600,13 @@ module ActiveRecord
 
       # VECTOR(n) and GEOMETRY have no PostgreSQL OID. Keep the raw type, so
       # Vector reads its dim from it, and route them to the NodeDB casters.
+      # SPARSEVECTOR keeps its raw type for nearest_sparse. It reads as text
+      # until the model declares it with sparse_vector_column.
       def nodedb_column_type(col)
         case col.type
         when /\AVECTOR\b/i then [col.type, VECTOR_OID]
         when /\AGEOMETRY\b/i then [col.type, GEOMETRY_OID]
+        when /\ASPARSEVECTOR\b/i then [col.type, col.oid]
         else [col.pg_type, col.oid]
         end
       end
@@ -656,4 +664,5 @@ module ActiveRecord
 end
 
 ActiveRecord::Type.register(:vector, ActiveRecord::ConnectionAdapters::Nodedb::Type::Vector, adapter: :nodedb)
+ActiveRecord::Type.register(:sparse_vector, ActiveRecord::ConnectionAdapters::Nodedb::Type::SparseVector, adapter: :nodedb)
 ActiveRecord::Type.register(:geometry, ActiveRecord::ConnectionAdapters::Nodedb::Type::Geometry, adapter: :nodedb)

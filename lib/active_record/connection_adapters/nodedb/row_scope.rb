@@ -19,6 +19,18 @@ module NodeDB
       raise ArgumentError, "#{helper} cannot apply the #{clause} of the scope. #{fix}"
     end
 
+    # The check for a search that returns a relation. The search orders the rows
+    # itself, so an order in the scope raises too.
+    #
+    # The caller can add conditions to the relation, so each condition gets its
+    # parentheses when Rails builds the SQL. See GroupedConditions.
+    def self.check_ranked(relation, helper)
+      raise ArgumentError, "#{helper} cannot apply the order of the scope. Remove it from the scope" if relation.order_values.any?
+
+      check(relation, helper, limit_argument: true) # Only for its errors.
+      relation.extending(GroupedConditions)
+    end
+
     # Rails puts no parentheses around `where(Arel.sql("a = ? OR b = ?", 1, 2))`.
     # Without them, a condition that a helper adds binds to the last branch
     # only, and rows outside it match.
@@ -62,5 +74,23 @@ module NodeDB
       end
     end
     private_class_method :unsupported_clause
+
+    # Rails builds `WHERE tenant = 1 AND a = 2 OR b = 3` from a condition such
+    # as `Arel.sql("a = ? OR b = ?", 2, 3)`, and the last branch returns rows
+    # outside the scope. `where` and `merge` both add conditions, so this groups
+    # them where Rails reads them. An equality needs no parentheses, and Rails
+    # looks for it by class.
+    module GroupedConditions # :nodoc:
+      def where_clause
+        clause = super
+        return clause if clause.empty?
+
+        ast = clause.ast
+        conditions = ast.is_a?(Arel::Nodes::And) ? ast.children : [ast]
+        ActiveRecord::Relation::WhereClause.new(conditions.map { |node|
+          (node.equality? || node.is_a?(Arel::Nodes::Grouping)) ? node : Arel::Nodes::Grouping.new(node)
+        })
+      end
+    end
   end
 end

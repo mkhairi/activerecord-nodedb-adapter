@@ -1,0 +1,99 @@
+# Sparse Vector Search
+
+A sparse vector holds a weight for a few of many dimensions, such as one
+dimension per vocabulary word. NodeDB ranks rows by the dot product of the
+stored vector and the query.
+
+## Setup
+
+```ruby
+# Migration
+create_document_strict :docs do |t|
+  t.text :id, primary_key: true
+  t.text :topic
+  t.sparse_vector :terms
+end
+
+# Model
+class Doc < ApplicationRecord
+  include NodeDB::SparseVector
+  sparse_vector_column :terms
+end
+```
+
+The search needs a `SPARSEVECTOR` column on a `document_strict` collection. No
+index call is necessary. For any other column or engine NodeDB returns no rows
+and no error, so `nearest_sparse` raises `ArgumentError` there.
+
+`add_column :docs, :terms, :sparse_vector` adds the column to a collection with
+rows. NodeDB indexes each row that you write after that. `schema.rb` holds the
+column.
+
+## Writing
+
+```ruby
+Doc.create!(id: "a", topic: "db", terms: {3 => 1.0, 7 => 0.5})
+Doc.create!(id: "b", topic: "db", terms: "{3: 0.2}")
+Doc.find("a").terms  # => {3 => 1.0, 7 => 0.5}
+```
+
+A key is an Integer from 0 to 4294967295, or its decimal text. A weight is a
+finite number in the 32-bit float range. Anything else raises `ArgumentError`
+at assignment, and so does a duplicate dimension. An in-place change of the
+Hash is saved.
+
+NodeDB accepts any text in the column. It leaves a row whose text it cannot
+parse out of the index, without an error. A model without
+`sparse_vector_column` writes a Hash as such text. The attribute reads it as
+`nil`. Find these rows with `Doc.where.not(terms: nil).reject(&:terms)`, and
+write them again.
+
+## Searching
+
+```ruby
+hits = Doc.where(topic: "db").nearest_sparse(:terms, {3 => 1.0}, limit: 10)
+hits.map { |doc| [doc.id, doc.search_score] }  # => [["a", 1.0], ["b", 0.2000...]]
+```
+
+`nearest_sparse` returns a relation of records, best match first. A row that
+shares no dimension with the query is not in the result. A query with no
+weight that is not zero raises `ArgumentError`.
+
+`search_score` is a Float. It raises
+`ActiveModel::MissingAttributeError` on a record that no search returned. A
+model with its own `search_score` attribute keeps it, and the score is then in
+`doc[:nodedb_search_score]`.
+
+## Scopes and later calls
+
+The search applies the scope it is called on: `where`, `none`, a
+`default_scope` and the type of an STI subclass. A scope with an order, a
+limit, an offset, a join, a group, `having`, `distinct`, a custom `from`, a
+lock, a CTE, or `includes` with references raises `ArgumentError`.
+
+- **`where` after the search** filters before the ranking. It cannot return
+  rows outside the scope.
+- **`count`, `size`, `exists?`, `first`, `second`, `take`, `pick`, `pluck`,
+  `ids`** agree with the records of the relation.
+- **`offset`, `reorder`, `find_each` and `in_batches`** raise. NodeDB ranks only
+  `limit:` rows, so a later page is short. Use a larger `limit:`.
+- **`sum` and the other aggregates** do not read the ranked rows. Use
+  `hits.sum { ... }`.
+- **The relation as a subquery** needs one column. `Doc.where(id: hits)`
+  raises `ActiveRecord::StatementInvalid`. `Doc.where(id: hits.reselect(:id))`
+  gives the rows of `hits`, without their order, and so does `delete_all` on it.
+- **`select`** before or after the search keeps the score. `select("*")` raises
+  `ActiveRecord::StatementInvalid`, because NodeDB cannot compute a score
+  next to `*`.
+
+## SQL emitted
+
+```sql
+SELECT "docs"."id", "docs"."topic", "docs"."terms",
+       sparse_score("terms", '{3: 1.0}') AS nodedb_search_score
+FROM "docs" WHERE "docs"."topic" = 'db'
+ORDER BY sparse_score("terms", '{3: 1.0}') DESC LIMIT 10
+```
+
+In your own SQL, write the column without its table. With
+`sparse_score("docs"."terms", ...)` NodeDB returns no rows and no error.

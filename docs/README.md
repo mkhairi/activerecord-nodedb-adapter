@@ -63,11 +63,13 @@ keeps types, sequences and functions.
 | Engine | Module | Guide |
 |--------|--------|-------|
 | Vector search | `NodeDB::Vector` | [vector.md](vector.md) |
+| Sparse vector search | `NodeDB::SparseVector` | [sparse_vector.md](sparse_vector.md) |
 | Graph | `NodeDB::Graph` | [graph.md](graph.md) |
 | Timeseries | `NodeDB::Timeseries` | [timeseries.md](timeseries.md) |
 | Spatial | `NodeDB::Spatial` | [spatial.md](spatial.md) |
 | Key-Value | `NodeDB::KV` | [kv.md](kv.md) |
 | Full-Text Search | `NodeDB::FullTextSearch` | [full_text_search.md](full_text_search.md) |
+| Hybrid search (vector and text) | `NodeDB::HybridSearch` | [hybrid_search.md](hybrid_search.md) |
 | Columnar (analytics) | plain ActiveRecord | [columnar.md](columnar.md) |
 | Bitemporal (versioned rows) | plain ActiveRecord + raw autocommit writes | [bitemporal.md](bitemporal.md) |
 
