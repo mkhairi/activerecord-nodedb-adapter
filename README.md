@@ -44,7 +44,7 @@ handling and SQL building.
 | Model concerns    | Vector, Graph (with `graph_stats`), Timeseries, Spatial, KV, FTS |
 | Ops surface       | `show_stats` / `show_metrics` / `show_memory` / `show_roles` / `show_tenant` / `show_tenants` / `set_tenant` |
 | Test suite        | 437 examples against live NodeDB on `6dc90172e` |
-| Rails versions    | 8.1, checked on 8.1.3 |
+| Rails versions    | 8.1, checked on 8.1.4.1 |
 | Ruby versions     | 4.0+ (developed on 4.0.1) |
 | NodeDB versions   | **0.7.2**, `main` at `6dc90172e` or newer (latest retest 2026-12-24) |
 | Sample app        | [mkhairi/nodedb-on-rails](https://github.com/mkhairi/nodedb-on-rails) (Rails 8.1, full CRUD demo across every NodeDB engine + ops dashboard + personalized PageRank + bitemporal AuditLog) |
@@ -372,9 +372,11 @@ create_collection :metrics, engine: :timeseries,
 
 ### Strict-schema collections
 
-For typed CRUD-style models, prefer the strict-schema engine (otherwise
-unknown columns are silently dropped). Block-form columns work with
-every helper:
+For typed CRUD-style models, prefer the strict-schema engine. A schemaless
+collection stores and returns every field, but NodeDB reports only the
+declared columns. `create!` with another field raises
+`ActiveModel::UnknownAttributeError` until the model declares the attribute.
+Block-form columns work with every helper:
 
 ```ruby
 create_document_strict :articles do |t|
@@ -431,6 +433,11 @@ with no precision suffix, the spellings NodeDB accepts.
 server numbers from a sequence. `create_document_strict` takes the same key
 as `t.column :id, "bigserial primary key"`. For a text or UUID key, set the
 value with a `before_create { self.id ||= SecureRandom.uuid }`.
+
+On `columnar`, `kv`, `spatial`, `timeseries` and `vector`, a `create` without
+an id raises. Rails runs it in a transaction and reads the new id with `RETURNING`,
+and NodeDB rejects `RETURNING` in a transaction on these engines. Set the id
+yourself there.
 
 ## Type casters
 
@@ -511,7 +518,7 @@ end
 ## Requirements
 
 - Ruby 4.0+
-- Rails 8.1 (checked on 8.1.3). 8.2 is not supported yet.
+- Rails 8.1 (checked on 8.1.4.1). 8.2 is not supported yet.
 - **NodeDB 0.7.2**, upstream `main` at `6dc90172e` or newer, pgwire on
   port 6432 (and 6433 for the native transport). Until NodeDB 1.0, this
   gem supports only the latest NodeDB build.
@@ -573,15 +580,12 @@ end
       conflict skip + upsert update honoured). Caveat: inside a transaction
       on KV, columnar, spatial, timeseries and vector collections, the
       result has no rows (NodeDB rejects RETURNING there)
+- [x] Generators (`rails g nodedb:collection`, `nodedb:vector_index`)
+- [x] CHANGELOG.md
 
 ### Pending
-- [ ] Auto-unwrap of schemaless `SELECT *` rows (currently returns
-      `{ "result" => "<json>" }`)
-- [ ] Silence harmless `INSERT EDGE` `pg`-gem stderr warnings
-- [x] Generators (`rails g nodedb:collection`, `nodedb:vector_index`)
 - [ ] Connection pool aware fixtures helper for RSpec
-- [x] CHANGELOG.md
-- [ ] gemspec push to RubyGems (currently consumed via `path:`)
+- [ ] gemspec push to RubyGems (currently installed from GitHub)
 
 ## Known issues
 
