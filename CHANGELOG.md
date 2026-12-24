@@ -10,6 +10,22 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Breaking
+
+- A rollback of a `change` migration that calls `drop_collection`,
+  `drop_vector_index`, `drop_fulltext_index`, `drop_array` or
+  `execute_nodedb` raises `ActiveRecord::IrreversibleMigration` and runs no
+  SQL. Before, the rollback ran the statement again. Use `up` and `down`.
+
+### Fixed
+
+- A rollback of a `change` migration drops what `create_collection`,
+  `create_timeseries`, `create_kv`, `create_columnar`, `create_spatial`,
+  `create_document_strict`, `create_fts`, `create_vector_index`,
+  `create_fulltext_index` and `create_array` made. Before, the rollback ran
+  the create again and raised `already exists`. This includes the migration
+  that `rails g nodedb:collection` writes.
+
 ## [0.1.0.alpha.32] — 2026-12-25
 
 Tracks NodeDB upstream 0.7.2 at `6dc90172e`. Requires NodeDB upstream

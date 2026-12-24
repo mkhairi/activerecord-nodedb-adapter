@@ -358,6 +358,35 @@ A dim also takes its type and bounds as a String, such as
 GEOREF or `WITH` options, so a schema load uses the server defaults for
 those.
 
+NodeDB refuses `CREATE ARRAY` in a transaction. Call
+`disable_ddl_transaction!` in a migration that uses `create_array`.
+
+### Rollback with `change`
+
+Every `create_*` helper works in `change`. A rollback drops what the helper
+made: the collection, the index or the array.
+
+```ruby
+class CreateArticles < ActiveRecord::Migration[8.1]
+  def change
+    create_document_strict :articles do |t|
+      t.text   :id, primary_key: true
+      t.vector :embedding, dim: 384
+    end
+    create_vector_index :idx_emb, on: :articles, column: :embedding, dim: 384
+  end
+end
+```
+
+`drop_collection`, `drop_vector_index`, `drop_fulltext_index`, `drop_array`
+and `execute_nodedb` have no inverse. In `change`, a rollback raises
+`ActiveRecord::IrreversibleMigration` before it runs any SQL. Use `up` and
+`down` for these.
+
+A dropped collection keeps its name until NodeDB purges it, so `db:migrate`
+after `db:rollback` can raise. See
+[`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md#requires-user-awareness).
+
 ### Engine-specific WITH options
 
 Pass `engine_options:` to thread arbitrary settings into the `WITH (...)`
