@@ -7,9 +7,9 @@ plus a `CREATE FULLTEXT INDEX`.
 ## Setup
 
 ```ruby
-# Migration — create_fts builds the document_strict collection AND the
-# fulltext index in one step
-create_fts :posts, fulltext: [:body] do |t|
+# Migration — create_fts builds the document_strict collection AND one
+# fulltext index per listed column
+create_fts :posts, fulltext: [:body, :title] do |t|
   t.text :id, primary_key: true
   t.text :title
   t.text :body

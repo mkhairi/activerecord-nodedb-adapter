@@ -7,8 +7,11 @@ algorithms built-in.
 ## Setup
 
 ```ruby
-# Migration — standard document collection; no extra DDL needed for edges
-create_collection :social_nodes
+# Migration — edges need no extra DDL. Declaring name lets create! write it
+create_collection :social_nodes do |t|
+  t.text :id, primary_key: true
+  t.text :name
+end
 
 # Model
 class SocialNode < ApplicationRecord
@@ -48,8 +51,8 @@ Persistent O(1) counters per collection via `SHOW GRAPH STATS`:
 
 ```ruby
 SocialNode.graph_stats
-# => [{ "collection" => "social_nodes", "node_count" => "4",
-#       "edge_count" => "2", "distinct_label_count" => "1",
+# => [{ "collection" => "social_nodes", "node_count" => 4,
+#       "edge_count" => 2, "distinct_label_count" => 1,
 #       "labels" => "[{\"count\":2,\"label\":\"follows\"}]" }]
 
 SocialNode.graph_stats(verbose: true)          # one row per (collection, label)
