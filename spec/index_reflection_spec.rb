@@ -1,4 +1,5 @@
 require "spec_helper"
+require "tmpdir"
 
 RSpec.describe "Index reflection", :integration do
   def self.connect(transport)
@@ -52,6 +53,42 @@ RSpec.describe "Index reflection", :integration do
 
       def names(name)
         conn.show_indexes(name).map { |r| r["index_name"] }.sort
+      end
+
+      def with_migration(version, body, ddl_transaction: true)
+        verbose = ActiveRecord::Migration.verbose
+        ActiveRecord::Migration.verbose = false
+        name = "spec_migration_#{version}_#{suffix}"
+        Dir.mktmpdir do |dir|
+          File.write(File.join(dir, "#{version}_#{name}.rb"), <<~RUBY)
+            class #{name.camelize} < ActiveRecord::Migration[#{ActiveRecord::Migration.current_version}]
+              #{"disable_ddl_transaction!" unless ddl_transaction}
+              #{body}
+            end
+          RUBY
+          pool = ActiveRecord::Base.connection_pool
+          context = ActiveRecord::MigrationContext.new(dir, pool.schema_migration, pool.internal_metadata)
+          begin
+            context.schema_migration.create_table
+            context.schema_migration.delete_version(version.to_s)
+            yield context
+          ensure
+            context.schema_migration.delete_version(version.to_s)
+            conn.execute("DELETE FROM ar_internal_metadata WHERE id = 'environment'")
+          end
+        end
+      ensure
+        ActiveRecord::Migration.verbose = verbose
+      end
+
+      def with_unique_index_migration(version, ddl_transaction: true, &block)
+        body = %(def change = add_index("#{table}", :a, unique: true, name: "u_#{suffix}"))
+        with_migration(version, body, ddl_transaction: ddl_transaction, &block)
+      end
+
+      def insert_duplicates
+        conn.execute("INSERT INTO #{table} (id, a) VALUES ('1', 'x')")
+        conn.execute("INSERT INTO #{table} (id, a) VALUES ('2', 'x')")
       end
 
       def queries
@@ -305,6 +342,57 @@ RSpec.describe "Index reflection", :integration do
         conn.add_index(table, :a, unique: true, name: name)
 
         expect { conn.execute("INSERT INTO #{table} (id, a) VALUES ('3', 'x')") }.to raise_error(ActiveRecord::RecordNotUnique)
+      end
+
+      it "R5 records the version of a migration whose unique index fails at COMMIT" do
+        insert_duplicates
+        version = 20261224000001
+
+        with_unique_index_migration(version) do |context|
+          expect { context.migrate }.to raise_error(StandardError) { |e| expect(e.cause).to be_a(ActiveRecord::RecordNotUnique) }
+          expect(context.get_all_versions).to include(version)
+          expect(names(table)).to eq([])
+        end
+      end
+
+      it "R5 can run a unique index migration again with disable_ddl_transaction!" do
+        insert_duplicates
+        version = 20261224000002
+
+        with_unique_index_migration(version, ddl_transaction: false) do |context|
+          expect { context.migrate }.to raise_error(StandardError) { |e| expect(e.cause).to be_a(ActiveRecord::RecordNotUnique) }
+          expect(context.get_all_versions).not_to include(version)
+          expect(names(table)).to eq([])
+
+          conn.execute("DELETE FROM #{table} WHERE id = '2'")
+          context.migrate
+          expect(context.get_all_versions).to include(version)
+          expect(reflected(table)).to eq([["u_#{suffix}", ["a"], true]])
+        end
+      end
+
+      it "R5 needs disable_ddl_transaction! to create a rolled back collection again" do
+        {20261224000003 => true, 20261224000004 => false}.each do |version, ddl_transaction|
+          created = "kept_dump_ix_mig_#{version}_#{suffix}"
+          body = <<~RUBY
+            def up = create_collection("#{created}", engine: :document_strict) { |t| t.column :id, "TEXT PRIMARY KEY" }
+            def down = drop_collection("#{created}")
+          RUBY
+          with_migration(version, body, ddl_transaction: ddl_transaction) do |context|
+            context.migrate
+            context.rollback
+
+            if ddl_transaction
+              expect { context.migrate }.to raise_error(StandardError) { |e| expect(e.cause.message).to include("soft-deleted") }
+              expect(context.get_all_versions).not_to include(version)
+            else
+              context.migrate
+              expect(conn.collections).to include(created)
+            end
+          end
+        ensure
+          purge(created)
+        end
       end
 
       it "R6 answers index_exists?, index_name_exists? and add_index(if_not_exists:)" do

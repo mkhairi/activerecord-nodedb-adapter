@@ -132,6 +132,22 @@ You write idiomatic AR; the adapter swallows the workaround:
   tables and not in all. The same error reaches a `schema.rb` dump,
   `index_exists?`, `remove_index` by column, `insert_all`, `upsert_all` and a
   uniqueness validation on update. Connect as a user of one tenant.
+- **`db:migrate` after `db:rollback` for a migration that creates a
+  collection or a table** — a drop keeps the name until NodeDB purges it,
+  seven days by default. In a transaction, NodeDB refuses to create that name
+  again: `CREATE COLLECTION over soft-deleted collection cannot run inside a
+  transaction block`. Create the collection in a migration of its own with
+  `disable_ddl_transaction!`, or run `DROP COLLECTION <name> PURGE` as an
+  admin first.
+- **`add_index(unique: true)` on duplicate values in a migration** — NodeDB
+  raises at COMMIT and creates no index, but keeps the rest of the
+  migration. Rails records the version, so a second `db:migrate` does
+  nothing, and a `db:rollback` of that version raises because the index does
+  not exist. After this error, remove the duplicates and add the index in a
+  new migration. To prevent it, add a unique index to a table with rows in a
+  migration of its own, and call `disable_ddl_transaction!` in it. The error
+  then leaves the version unrecorded, and `db:migrate` can run again.
+  Other statements before `add_index` in that migration stay applied.
 - **Index reflection inside a transaction** — `SHOW INDEXES` sees uncommitted
   DDL, `pg_constraint` and `pg_class` do not. This includes a migration.
   Until COMMIT, a new unique index reports `unique: false`. A unique name

@@ -19,6 +19,15 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 - `within_distance` finds points across the antimeridian. The change comes
   from the server.
 
+### Documentation
+
+- A migration that runs `add_index(unique: true)` on duplicate values records
+  its version and creates no index. `docs/KNOWN_ISSUES.md` says how to avoid
+  this.
+- After `db:rollback`, `db:migrate` raises for a migration that creates a
+  collection or a table in a transaction. `docs/KNOWN_ISSUES.md` gives the
+  ways out.
+
 ## [0.1.0.alpha.31] — 2026-12-24
 
 Tracks NodeDB upstream 0.7.2 at `c813428a0`. Requires NodeDB upstream
