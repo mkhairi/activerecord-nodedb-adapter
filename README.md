@@ -283,11 +283,6 @@ Time-travel rows come back as `Array<Hash>` — the `AS OF SYSTEM TIME`
 scan suffix doesn't compose with AR relations, and history rows carry
 the extra `_ts_system` column.
 
-One upstream sharp edge remains: avoid DROP + CREATE of any collection
-under the same name — current upstream's drop-retention machinery can
-flip the recreated collection back to dropped state minutes later.
-Details in [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md).
-
 ## Idiomatic querying
 
 Hash-conditions, conditional counts, and qualified projections work
@@ -546,8 +541,9 @@ end
       `db:rollback`, `db:migrate:status`, `db:seed`, and the dev-mode
       `migration_error: :page_load` check all work against `schema_migrations` /
       `ar_internal_metadata` collections
-- [x] Advisory-lock stubs (`get_advisory_lock` / `release_advisory_lock`) so
-      AR's concurrent-migration guard doesn't trip — pair returns `true`
+- [x] Advisory locks (`get_advisory_lock` / `release_advisory_lock`) for AR's
+      concurrent-migration guard — one row per lock in the
+      `ar_advisory_locks` collection, a second taker gets `false`
 - [x] `Nodedb::SchemaDumper` emits engine-aware DDL into `db/schema.rb` —
       keeps explicit PRIMARY KEY columns and the `bitemporal: true` flag,
       skips internal collections, writes ND arrays as `create_array` and

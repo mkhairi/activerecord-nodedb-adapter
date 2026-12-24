@@ -47,7 +47,7 @@ Post.where(id: ids)
 ```sql
 SELECT id FROM "posts" WHERE text_match(body, 'machine learning') LIMIT 20
 SELECT id FROM "posts" WHERE text_match(title, 'deep learning') LIMIT 5
-SELECT id FROM "posts" WHERE text_match(body, 'nural networks', { fuzzy: true, distance: 2 }) LIMIT 10
+SELECT id FROM "posts" WHERE text_match(body, 'nural networks', fuzzy => true) LIMIT 10
 ```
 
 ## Language support

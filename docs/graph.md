@@ -36,7 +36,7 @@ SocialNode.graph_traverse(from: "alice", depth: 1, direction: :outbound)
 SocialNode.graph_algo(:pagerank, damping: 0.85, iterations: 20, tolerance: 1e-7)
 SocialNode.graph_algo(:pagerank, personalization: { "alice" => 1.0, "bob" => 0.5 })
 SocialNode.graph_algo(:betweenness)
-SocialNode.graph_algo(:bfs, start: "alice")
+SocialNode.graph_algo(:sssp, from: "alice")    # hop distance from one node
 
 # Delete an edge
 SocialNode.graph_delete_edge(from: "alice", to: "bob", type: "follows")
@@ -68,17 +68,21 @@ GRAPH DELETE EDGE IN social_nodes FROM 'alice' TO 'bob' TYPE 'follows'
 SHOW GRAPH STATS 'social_nodes'
 ```
 
-The concern passes **bare** collection names in the `IN` / `ON`
-clauses: NodeDB keys the edge store by the clause spelling verbatim,
-so a double-quoted identifier would create a key that scoped
-`SHOW GRAPH STATS` lookups miss.
+The concern passes the **bare** collection name in the `IN` / `ON`
+clauses. A double-quoted name reaches the same edge store there.
+`SHOW GRAPH STATS` takes only a single-quoted name. It rejects a bare or
+double-quoted name with a syntax error.
 
 ## Supported algorithms
 
-`pagerank` (with optional `personalization:`), `betweenness`,
-`closeness`, `bfs`, `dfs`, `scc`, `wcc`, `triangle_count`,
-`clustering_coefficient`, `shortest_path`, `all_pairs_shortest_path`,
-`community_detection`, `label_propagation`
+`pagerank` (with optional `personalization:`), `wcc`,
+`label_propagation` (alias `community`), `lcc`, `sssp`, `betweenness`,
+`closeness`, `harmonic`, `degree`, `louvain`, `triangles`, `diameter`,
+`kcore`
+
+`sssp` needs `from:`, the id of the source node. It returns one row per
+node with `node_id` and `distance`. Any other name raises
+`unknown graph algorithm`.
 
 ## Known limitations (current upstream)
 

@@ -35,9 +35,8 @@ conn.select_all("SELECT * FROM audit_logs AS OF SYSTEM TIME #{1.hour.ago.to_i * 
 ```
 
 `AS OF SYSTEM TIME` is a FROM-clause suffix — it doesn't compose with
-AR relations, so history rows come back as hashes. `WHERE` composes;
-`ORDER BY` and computed columns don't (sort client-side on
-`_ts_system`).
+AR relations, so history rows come back as hashes. `WHERE`, `ORDER BY`,
+`GROUP BY` and computed columns work in the SQL.
 
 ## Writes
 
@@ -56,17 +55,14 @@ AuditLog.history("l-42") # one record's trail
 AuditLog.as_of(1.hour.ago)
 ```
 
-## Sharp edges (current upstream)
-
-- `count(*)` over `AS OF SYSTEM TIME NULL` counts current state, not
-  versions — count history rows client-side.
+## Drop and recreate
 
 DROP + CREATE under the same name is safe on current upstream: the
 recreated collection starts empty and the old version history stays
 buried.
 
-Full reproductions in the
+Upstream bug records are in the
 [issue tracker](https://github.com/mkhairi/activerecord-nodedb-adapter/issues?q=%22%5Bupstream%3ANodeDB%5D%22);
-working demo in the
+a working demo is in the
 [nodedb-on-rails](https://github.com/mkhairi/nodedb-on-rails)
 sample app (audit-log page).

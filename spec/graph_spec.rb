@@ -55,6 +55,24 @@ RSpec.describe NodeDB::Graph, :integration do
     expect(result.length).to be > 0
   end
 
+  # docs/graph.md lists these names.
+  it "runs every documented algorithm" do
+    %i[
+      pagerank wcc label_propagation community lcc betweenness closeness
+      harmonic degree louvain triangles diameter kcore
+    ].each do |algo|
+      expect(TestSocial.graph_algo(algo).to_a).not_to be_empty, "#{algo} returned no rows"
+    end
+
+    distances = TestSocial.graph_algo(:sssp, from: "alice").to_h { |r| [r["node_id"], r["distance"].to_i] }
+    expect(distances).to eq("alice" => 0, "bob" => 1, "carol" => 2)
+  end
+
+  it "raises for an algorithm the server does not know" do
+    expect { TestSocial.graph_algo(:bfs) }
+      .to raise_error(ActiveRecord::StatementInvalid, /unknown graph algorithm/)
+  end
+
   it "reports persistent edge-store counters via #graph_stats" do
     rows = TestSocial.graph_stats
 
@@ -66,10 +84,9 @@ RSpec.describe NodeDB::Graph, :integration do
   end
 
   it "deletes an edge (IN-clause form current upstream requires)" do
-    # Unique node ids: GRAPH TRAVERSE is tenant-wide (no IN clause), so
-    # reused ids like alice/bob see stale edges from long-dropped
-    # collections. Deletion is asserted through this collection's
-    # scoped stats counter plus a traverse over ids nothing else used.
+    # GRAPH TRAVERSE reads only the collection in its IN clause. The new
+    # ids keep the two edges from the setup out of the traverse. Deletion
+    # is asserted through the scoped stats counter plus the traverse.
     x = "x_#{SecureRandom.hex(4)}"
     y = "y_#{SecureRandom.hex(4)}"
     conn.execute("INSERT INTO #{collection_name} (id, name) VALUES ('#{x}', 'X'), ('#{y}', 'Y')")

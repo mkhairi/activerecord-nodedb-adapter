@@ -19,10 +19,9 @@ module NodeDB
     LIBPQ_NOISE_RE = /\Acould not interpret result from server: (INSERT EDGE|DELETE EDGE|GRAPH [A-Z ]+)/
 
     class_methods do
-      # The IN clause takes the bare collection name: NodeDB stores a
-      # double-quoted identifier verbatim in the edge-store key, which
-      # breaks scoped `SHOW GRAPH STATS '<name>'` lookups (bare and
-      # single-quoted forms normalize correctly).
+      # The IN clause gets the bare collection name. A double-quoted name
+      # reaches the same edge store. `SHOW GRAPH STATS` differs: it takes
+      # only a single-quoted name.
       def graph_insert_edge(from:, to:, type:, properties: {})
         with_connection do |conn|
           sql = NodeDB::SQL::Graph.insert_edge(

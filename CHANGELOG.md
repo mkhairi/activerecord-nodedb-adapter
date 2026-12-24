@@ -10,6 +10,13 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Documentation
+
+- The graph, bitemporal and full-text pages and the README match NodeDB
+  `c813428a0`. `docs/graph.md` lists the 13 algorithms the server runs, and
+  the fuzzy SQL example uses `fuzzy => true`. The `AS OF SYSTEM TIME` limits
+  on `count(*)`, `ORDER BY` and computed columns are gone.
+
 ## [0.1.0.alpha.30] — 2026-12-24
 
 Tracks NodeDB upstream 0.7.2 at `c813428a0`. Requires NodeDB upstream
