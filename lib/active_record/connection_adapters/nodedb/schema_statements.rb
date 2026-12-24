@@ -99,9 +99,7 @@ module ActiveRecord
         # The generic DROP INDEX removes a fulltext index. Dropping the parent
         # collection removes its indexes too.
         def drop_fulltext_index(index_name)
-          execute_nodedb(NodeDB::SQL::FTS.drop_index(index_name.to_s))
-        rescue ActiveRecord::StatementInvalid => e
-          raise unless e.message.include?("does not exist")
+          execute_nodedb("DROP INDEX IF EXISTS #{index_name}")
         end
 
         # CREATE VECTOR INDEX on a collection column.
@@ -118,9 +116,7 @@ module ActiveRecord
 
         # Drop a vector index. Mirror of create_vector_index.
         def drop_vector_index(index_name)
-          execute_nodedb("DROP VECTOR INDEX #{index_name}")
-        rescue ActiveRecord::StatementInvalid => e
-          raise unless e.message.include?("does not exist")
+          execute_nodedb("DROP VECTOR INDEX IF EXISTS #{index_name}")
         end
 
         # CREATE ARRAY: an ND array of cells addressed by coordinates. Each
