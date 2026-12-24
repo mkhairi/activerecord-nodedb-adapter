@@ -126,6 +126,103 @@ RSpec.describe "with_advisory_lock block API", :integration do
     expect(lock_row).to be_nil
   end
 
+  def with_second_connection
+    other = ActiveRecord::Base.connection_pool.checkout
+    yield other
+  ensure
+    ActiveRecord::Base.connection_pool.checkin(other) if other
+  end
+
+  it "blocks another connection in the same thread" do
+    with_second_connection do |other|
+      conn.with_advisory_lock(name) do
+        expect(other.with_advisory_lock(name, timeout_seconds: 0) { :both }).to be(false)
+      end
+      expect(other.with_advisory_lock(name, timeout_seconds: 0) { :free }).to eq(:free)
+    end
+  end
+
+  it "is reentrant in another fiber of the same thread" do
+    result = conn.with_advisory_lock(name) do
+      Fiber.new { conn.with_advisory_lock(name, timeout_seconds: 0) { :nested } }.resume
+    end
+
+    expect(result).to eq(:nested)
+    expect(lock_row).to be_nil
+  end
+
+  it "blocks another thread on the same connection" do
+    conn.with_advisory_lock(name) do
+      expect(Thread.new { conn.with_advisory_lock(name, timeout_seconds: 0) { :both } }.value).to be(false)
+    end
+  end
+
+  it "keeps the lock of a second thread when the first one releases its own" do
+    held = Queue.new
+    go_on = Queue.new
+    second = "#{name}-second"
+    thread = nil
+
+    conn.with_advisory_lock(name) do
+      thread = Thread.new do
+        conn.with_advisory_lock(second, timeout_seconds: 5) do
+          held << true
+          go_on.pop
+          conn.with_advisory_lock(second, timeout_seconds: 0) { :nested }
+        end
+      end
+      expect(held.pop(timeout: 10)).to be(true)
+    end
+
+    expect(lock_row).to be_nil
+    expect(conn.advisory_lock_exists?(second)).to be(true)
+    go_on << true
+    expect(thread.value).to eq(:nested)
+    expect(conn.advisory_lock_exists?(second)).to be(false)
+  ensure
+    go_on << true
+    thread&.join(5) || thread&.kill
+  end
+
+  %i[reconnect! reset!].each do |restart|
+    it "stays reentrant after #{restart} in the block, and releases at the end" do
+      with_second_connection do |other|
+        conn.with_advisory_lock(name) do
+          conn.public_send(restart)
+          expect(conn.with_advisory_lock(name, timeout_seconds: 0) { :nested }).to eq(:nested)
+          expect(other.with_advisory_lock(name, timeout_seconds: 0) { :both }).to be(false)
+        end
+      end
+      expect(lock_row).to be_nil
+    end
+  end
+
+  it "keeps the lock when a forked child leaves the block" do
+    conn.with_advisory_lock(name) do
+      child = left = false
+      begin
+        catch(:left) do
+          conn.with_advisory_lock("#{name}-inner") do
+            pid = fork
+            if pid
+              Process.wait(pid)
+              expect($?).to be_success # an error in the child gives status 1
+            else
+              child = true
+              throw :left
+            end
+            expect(conn.advisory_lock_exists?("#{name}-inner")).to be(true)
+          end
+        end
+        left = true
+      ensure
+        # The child must not go on into the rest of the suite.
+        exit!(left ? 0 : 1) if child
+      end
+    end
+    expect(lock_row).to be_nil
+  end
+
   it "refuses to take a lock inside an open transaction" do
     error = ActiveRecord::ConnectionAdapters::Nodedb::AdvisoryLockInTransaction
     yielded = false

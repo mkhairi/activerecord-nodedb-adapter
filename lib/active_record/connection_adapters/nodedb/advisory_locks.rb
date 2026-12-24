@@ -1,3 +1,30 @@
+# The names and options of the `with_advisory_lock` block API, its deadline
+# loop and its random sleep range come from the with_advisory_lock gem. This
+# license covers those parts only:
+#
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2013 Matthew McEachen
+# SPDX-FileCopyrightText: 2013-2025 Abdelkader Boudih
+#
+# Permission is hereby granted, free of charge, to any person obtaining
+# a copy of this software and associated documentation files (the
+# "Software"), to deal in the Software without restriction, including
+# without limitation the rights to use, copy, modify, merge, publish,
+# distribute, sublicense, and/or sell copies of the Software, and to
+# permit persons to whom the Software is furnished to do so, subject to
+# the following conditions:
+#
+# The above copyright notice and this permission notice shall be
+# included in all copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+# EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+# MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+# NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+# LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+# OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+# WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 require "securerandom"
 
 module ActiveRecord
@@ -36,7 +63,7 @@ module ActiveRecord
       # - A block API modeled on the with_advisory_lock gem:
       #   #with_advisory_lock / #with_advisory_lock! — guaranteed
       #   release via ensure, bounded waiting via timeout_seconds
-      #   (0 = try once, nil = wait forever), thread-local reentrancy,
+      #   (0 = try once, nil = wait forever), reentrancy per connection,
       #   #advisory_lock_exists? introspection, and key namespacing via
       #   the NODEDB_ADVISORY_LOCK_PREFIX env var.
       #
@@ -92,9 +119,10 @@ module ActiveRecord
         def with_advisory_lock_result(name, timeout_seconds: nil)
           key = advisory_lock_key(name)
 
-          # Reentrant: same thread already inside this lock — just yield;
-          # only the outermost exit releases.
-          return LockResult.new(true, yield) if advisory_lock_stack.include?(key)
+          # Reentrant: this connection and thread already hold the lock —
+          # just yield; only the outermost exit releases.
+          held = [key, ActiveSupport::IsolatedExecutionState.context]
+          return LockResult.new(true, yield) if held_advisory_locks.include?(held)
 
           deadline =
             timeout_seconds && Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout_seconds
@@ -102,10 +130,11 @@ module ActiveRecord
           loop do
             if acquire_advisory_key(key)
               begin
-                advisory_lock_stack.push(key)
+                held_advisory_locks.push(held)
                 return LockResult.new(true, yield)
               ensure
-                advisory_lock_stack.pop
+                # Not a pop: another thread on this connection can hold the last one.
+                held_advisory_locks.delete(held)
                 release_advisory_key(key)
               end
             end
@@ -125,11 +154,26 @@ module ActiveRecord
           !advisory_lock_row(advisory_lock_key(name)).nil?
         end
 
+        # Rails calls this in a forked child. The locks stay with the parent,
+        # so the child must neither count as their holder nor release them.
+        def discard! # :nodoc:
+          super
+          @held_advisory_locks = nil
+          @advisory_lock_owner = nil
+        end
+
         private
 
-        # Thread-local nesting stack of held lock keys (reentrancy).
-        def advisory_lock_stack
-          Thread.current[:nodedb_advisory_lock_stack] ||= []
+        # The locks that `with_advisory_lock` holds on this connection, as
+        # [key, thread]. The thread is there because two threads can use one
+        # connection: a pool can hand it over while a block still runs, and
+        # transactional tests share it. With `isolation_level = :fiber`, it is
+        # the fiber.
+        #
+        # A reconnect or a reset keeps the list. The lock row outlives the
+        # session, so a nested call that forgot it waits for its own lock.
+        def held_advisory_locks
+          @held_advisory_locks ||= []
         end
 
         def advisory_lock_key(name)

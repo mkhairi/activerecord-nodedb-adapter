@@ -39,9 +39,11 @@ You write idiomatic AR; the adapter swallows the workaround:
   `with_advisory_lock(name, timeout_seconds:)` /
   `with_advisory_lock!` block API (modeled on the with_advisory_lock
   gem) is available for app-level coordination: guaranteed release
-  via ensure, bounded waiting, thread-local reentrancy,
+  via ensure, bounded waiting, reentrancy per connection,
   `advisory_lock_exists?`, and `NODEDB_ADVISORY_LOCK_PREFIX`
-  namespacing. Caveat: not session-scoped — a crashed holder's lock
+  namespacing. A nested call for a held lock runs only on the same connection
+  and in the same thread. On another connection it waits, and without
+  `timeout_seconds:` it waits until the lock is stale. Caveat: not session-scoped — a crashed holder's lock
   is stolen after `advisory_lock_ttl` seconds (config, default 3600).
   Take the lock before you open a transaction. Inside one, the adapter
   raises `AdvisoryLockInTransaction` unless the caller already holds that

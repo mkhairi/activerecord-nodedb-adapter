@@ -57,6 +57,13 @@ RSpec.describe NodeDB::Bitemporal, :integration do
       end
     end
 
+    # `version_rows` sorts by `_ts_system` alone, which needs this.
+    it "stores one version for two updates of a row in one transaction" do
+      BtOrder.transaction { %w[packed sent].each { |status| BtOrder.find("o1").update!(status: status) } }
+
+      expect(BtOrder.history("o1").map { |r| r["status"] }).to eq(%w[placed shipped sent])
+    end
+
     it "keeps an ignored column in the version rows" do
       BtOrder.ignored_columns = ["status"]
 
@@ -89,6 +96,14 @@ RSpec.describe NodeDB::Bitemporal, :integration do
 
         o1 = rows.find { |r| r["id"] == "o1" }
         expect(o1["status"]).to eq("placed")
+      end
+
+      it "does not show a version that is newer than the time" do
+        first, last = BtOrder.history("o1").map { |r| r["_ts_system"].to_i }
+        expect(last).to be > first # precondition
+
+        rows = BtOrder.as_of(Time.at(0, last * 1000 - 400, :microsecond))
+        expect(rows.find { |r| r["id"] == "o1" }["status"]).to eq("placed")
       end
 
       it "accepts a Time and returns current rows for a future instant" do
@@ -148,5 +163,22 @@ RSpec.describe NodeDB::Bitemporal, :integration do
     after(:all) { NodedbHelper.connect! }
 
     include_examples "bitemporal reads"
+  end
+end
+
+# Needs no daemon.
+RSpec.describe NodeDB::Bitemporal, ".system_time_ms" do
+  it "rounds a time down, also before 1970, and keeps an Integer" do
+    expect(described_class.system_time_ms(Time.at(1, 600, :microsecond))).to eq(1000)
+    expect(described_class.system_time_ms(Time.at(1_798_136_059, 327_999, :microsecond))).to eq(1_798_136_059_327)
+    expect(described_class.system_time_ms(Time.at(0, -400, :microsecond))).to eq(-1)
+    expect(described_class.system_time_ms(DateTime.new(1970, 1, 1, 0, 0, Rational(1_9999, 10_000)))).to eq(1999)
+    expect(described_class.system_time_ms(1_798_136_059_328)).to eq(1_798_136_059_328)
+  end
+
+  it "gives back each millisecond of a Time made from a Float" do
+    all = (1_798_136_059_000...1_798_136_060_000).to_a
+
+    expect(all.map { |ms| described_class.system_time_ms(Time.at(ms / 1000.0)) }).to eq(all)
   end
 end
