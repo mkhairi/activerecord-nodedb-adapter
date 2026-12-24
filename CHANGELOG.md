@@ -16,6 +16,19 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   `drop_vector_index`, `drop_fulltext_index`, `drop_array` or
   `execute_nodedb` raises `ActiveRecord::IrreversibleMigration` and runs no
   SQL. Before, the rollback ran the statement again. Use `up` and `down`.
+- `create_collection`, the engine helpers and `create_table` with `engine:`
+  raise `ArgumentError` for an unknown option. Before, they ignored it. Pass
+  engine settings in `engine_options:`. `id: false` stays valid.
+
+### Changed
+
+- The schema dumper writes `create_vector_index` for a vector index that
+  holds a vector. An empty index still gets a comment line, because NodeDB
+  does not report its metric.
+
+### Added
+
+- `create_collection` and the engine helpers take `if_not_exists: true`.
 
 ### Fixed
 
@@ -25,6 +38,16 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   `create_fulltext_index` and `create_array` made. Before, the rollback ran
   the create again and raised `already exists`. This includes the migration
   that `rails g nodedb:collection` writes.
+- The schema dumper writes `engine_options:` with `vector_field` and `dim` for
+  a vector-engine collection, so `schema.rb` loads. A collection with two or
+  more `VECTOR` columns gets a comment line.
+- A schema dump inside an open transaction works. Before, the first collection
+  without `bitemporal: true` aborted the transaction.
+
+### Documentation
+
+- The README no longer recommends `engine_options: { retention: "7d" }` on a
+  timeseries collection. NodeDB ignores it.
 
 ## [0.1.0.alpha.32] — 2026-12-25
 

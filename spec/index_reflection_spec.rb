@@ -474,7 +474,7 @@ RSpec.describe "Index reflection", :integration do
         dumped = section("#{table}_v")
 
         expect(dumped).to include(%(# vector index "vec_#{suffix}" on "#{table}_v" ("emb") is not dumped))
-        expect(dumped).to include("After a schema load, run:")
+        expect(dumped).to include("NodeDB reports its metric only when it holds a vector. After a schema load, run:")
         expect(dumped).to include(%(#   create_vector_index "vec_#{suffix}", on: "#{table}_v", column: "emb", dim: ..., metric: ...))
         expect(dumped).to include(%(# fulltext index "Ft_#{suffix}"), %(# fulltext index "sr_#{suffix}"), %(# sparse index "sp_#{suffix}"))
         expect(dumped).not_to match(/^\s*create_(vector|fulltext)_index/)
@@ -482,6 +482,118 @@ RSpec.describe "Index reflection", :integration do
         expect { conn.instance_eval(dumped) }.not_to raise_error
       ensure
         purge("#{table}_v")
+      end
+
+      # Each name that create_vector_index takes, and what the server calls it.
+      {cosine: "cosine", dot: "inner_product", euclidean: "l2", manhattan: "manhattan"}.each do |metric, dumped_metric|
+        it "R7 dumps a #{metric} vector index that holds a vector, and a load makes the same index" do
+          conn.execute("CREATE COLLECTION #{table}_v (id TEXT PRIMARY KEY, emb VECTOR(3)) WITH (engine='document_strict')")
+          conn.create_vector_index("vec_#{suffix}", on: "#{table}_v", column: :emb, dim: 3, metric: metric)
+          insert = "INSERT INTO #{table}_v (id, emb) VALUES ('a', ARRAY[1.0, 0.0, 0.0])"
+          conn.execute(insert)
+
+          dumped = section("#{table}_v")
+          expect(dumped.lines).to include(
+            %(  create_vector_index "vec_#{suffix}", on: "#{table}_v", column: "emb", dim: 3, metric: "#{dumped_metric}"\n)
+          )
+
+          purge("#{table}_v")
+          conn.instance_eval(dumped)
+          conn.execute(insert)
+          expect(section("#{table}_v")).to eq(dumped)
+        ensure
+          purge("#{table}_v")
+        end
+      end
+
+      it "R7 writes a comment for a vector index with parameters that create_vector_index cannot set" do
+        conn.execute("CREATE COLLECTION #{table}_v (id TEXT PRIMARY KEY, emb VECTOR(3)) WITH (engine='document_strict')")
+        conn.execute("CREATE VECTOR INDEX vec_#{suffix} ON #{table}_v (emb) METRIC l2 M 32 DIM 3")
+        conn.execute("INSERT INTO #{table}_v (id, emb) VALUES ('a', ARRAY[1.0, 0.0, 0.0])")
+
+        dumped = section("#{table}_v")
+
+        expect(dumped).to include(%(is not dumped: create_vector_index cannot set hnsw_m "32".))
+        expect(dumped).to include(%(  #   create_vector_index "vec_#{suffix}", on: "#{table}_v", column: "emb", dim: 3, metric: "l2"\n))
+        expect(dumped).not_to match(/^\s*create_vector_index/)
+      ensure
+        purge("#{table}_v")
+      end
+
+      it "dumps a vector-engine collection that loads and dumps the same" do
+        items = "kept_dump_ix_vec_#{suffix}"
+        conn.create_collection(items, engine: :vector, engine_options: {vector_field: "embedding", dim: 3}) do |t|
+          t.text :id, primary_key: true
+          t.column :embedding, "VECTOR(3) NOT NULL"
+          t.text :title
+        end
+        block = -> { dump[/^  # NodeDB does not report the metric[^\n]*\n  # payload_indexes of "#{items}".*?\n\n/m] }
+
+        dumped = block.call
+        expect(dumped).to include(
+          %(  create_collection "#{items}", engine: :vector, engine_options: {vector_field: "embedding", dim: 3} do |t|\n)
+        )
+
+        purge(items)
+        conn.instance_eval(dumped)
+        expect(block.call).to eq(dumped)
+        conn.execute("INSERT INTO #{items} (id, embedding) VALUES ('a', ARRAY[1.0, 0.0, 0.0])")
+        expect(conn.select_rows("SELECT id FROM #{items}")).to eq([["a"]])
+      ensure
+        purge(items)
+      end
+
+      it "dumps the index of a vector-engine collection as a comment, and as a call after a row is stored" do
+        items = "kept_dump_ix_veci_#{suffix}"
+        conn.create_collection(items, engine: :vector, engine_options: {vector_field: "embedding", dim: 3}) do |t|
+          t.text :id, primary_key: true
+          t.vector :embedding, dim: 3
+        end
+        conn.create_vector_index("vec_#{suffix}", on: items, column: :embedding, dim: 3, metric: :l2)
+        lines = -> { dump.lines.grep(/create_vector_index "vec_#{suffix}"/) }
+        call = %(create_vector_index "vec_#{suffix}", on: "#{items}", column: "embedding", dim: )
+
+        expect(lines.call).to eq(["  #   #{call}..., metric: ...\n"])
+
+        conn.execute("INSERT INTO #{items} (id, embedding) VALUES ('a', ARRAY[1.0, 0.0, 0.0])")
+        expect(lines.call).to eq([%(  #{call}3, metric: "l2"\n)])
+      ensure
+        purge(items)
+      end
+
+      it "dumps the same inside a transaction, with an empty vector index before another collection" do
+        first, last = %w[a z].map { |part| "kept_dump_ix_tx_#{suffix}_#{part}" }
+        conn.execute("CREATE COLLECTION #{first} (id TEXT PRIMARY KEY, emb VECTOR(3)) WITH (engine='document_strict')")
+        conn.create_vector_index("vec_#{suffix}", on: first, column: :emb, dim: 3)
+        create_strict(last)
+        outside = dump
+
+        expect(outside).to include(%(create_document_strict "#{first}"), %(create_document_strict "#{last}"))
+        expect(conn.transaction { dump }).to eq(outside)
+        # The transaction has a statement before the dump.
+        expect(conn.transaction { conn.select_value("SELECT 1") && dump }).to eq(outside)
+      ensure
+        purge(first)
+        purge(last)
+      end
+
+      it "dumps a comment for a vector-engine collection with two VECTOR columns, and for a view on it" do
+        items = "kept_dump_ix_two_#{suffix}"
+        conn.create_collection(items, engine: :vector, engine_options: {vector_field: "b", dim: 2}) do |t|
+          t.text :id, primary_key: true
+          t.vector :a, dim: 3
+          t.vector :b, dim: 2
+        end
+        conn.execute("CREATE MATERIALIZED VIEW #{items}_mv ON #{items} AS SELECT id FROM #{items}")
+
+        lines = dump.lines.grep(/#{items}/)
+
+        expect(lines).to all(start_with("  #"))
+        expect(lines.first).to start_with(%(  # vector collection "#{items}" is not dumped))
+        expect(lines.join).to include(%(materialized view "#{items}_mv" on "#{items}" is not dumped))
+      ensure
+        conn.execute("DROP MATERIALIZED VIEW IF EXISTS #{items}_mv")
+        purge(items)
       end
 
       it "R8 dumps a collection without CREATE INDEX support as before" do

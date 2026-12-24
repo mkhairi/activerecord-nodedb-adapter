@@ -226,6 +226,46 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter do
       conn.drop_collection(name, if_exists: true)
       expect(conn.collections).not_to include(name)
     end
+
+    it "keeps the existing collection with if_not_exists: true" do
+      2.times { |i| conn.create_collection(name, engine: :document_strict, if_not_exists: true) { |t| t.text :"c#{i}" } }
+
+      expect(conn.select_rows("DESCRIBE #{name}").map(&:first)).to include("c0")
+      expect(conn.select_rows("DESCRIBE #{name}").map(&:first)).not_to include("c1")
+      expect { conn.create_collection(name) }.to raise_error(ActiveRecord::StatementInvalid, /already exists/)
+    end
+
+    it "runs create_fts again with if_not_exists: true" do
+      2.times { conn.create_fts(name, fulltext: [:body], if_not_exists: true) { |t| t.text :body } }
+
+      expect(conn.show_indexes(name).map { |row| row["index_name"] }).to eq(["#{name}_body_ft"])
+    end
+
+    it "raises for an unknown option before it runs any SQL" do
+      allow(conn).to receive(:execute).and_call_original
+      calls = {
+        create_collection: {retentoin: "7d"}, create_timeseries: {retention: "7d"}, create_kv: {id: :uuid},
+        create_fts: {fulltext: [:body], force: true}, create_table: {engine: :kv, id: nil}
+      }
+
+      calls.each do |helper, options|
+        key, value = options.to_a.last
+        expect { conn.public_send(helper, name, **options) }.to raise_error(ArgumentError) { |error|
+          expect(error.message).to include("option #{key}: #{value.inspect}.", "if_not_exists:", "engine_options:")
+        }
+      end
+      expect(conn).not_to have_received(:execute)
+    end
+
+    it "takes the options that Rails adds to create_table in an old migration" do
+      table = name
+      migration = Class.new(ActiveRecord::Migration[7.0]) do
+        define_method(:change) { create_table(table, engine: :document_strict, id: false) { |t| t.text :body } }
+      end
+
+      migration.new.then { |m| m.suppress_messages { m.migrate(:up) } }
+      expect(conn.collections).to include(name)
+    end
   end
 
   describe "pg_catalog vquery bypass", :integration do

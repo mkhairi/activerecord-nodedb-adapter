@@ -16,6 +16,13 @@ module ActiveRecord
         # real columns on both transports (plain reads compose with AR
         # Relations; AS OF history scans come back as hashes).
         #
+        # `if_not_exists: true` leaves an existing collection as it is.
+        #
+        # `engine_options:` adds engine settings to the WITH clause. NodeDB
+        # ignores a key that it does not know.
+        #
+        # `id: false` does nothing. Any other option raises ArgumentError.
+        #
         # Example:
         #   create_collection :articles do |t|
         #     t.text :title
@@ -27,14 +34,15 @@ module ActiveRecord
         #     t.text :sku, primary_key: true
         #     t.numeric :total
         #   end
-        def create_collection(collection_name, engine: nil, engine_options: {}, bitemporal: false, **options, &block)
-          td = create_table_definition(collection_name.to_s, **options)
+        def create_collection(collection_name, engine: nil, engine_options: {}, bitemporal: false, if_not_exists: false, **options, &block)
+          check_collection_options!(options)
+          td = create_table_definition(collection_name.to_s)
           td.instance_variable_set(:@engine, engine)
           block&.call(td)
 
           col_strings = td.columns.map { |c| schema_creation.accept(c) }
           sql = NodeDB::SQL::Collection.create(
-            collection_name.to_s,
+            "#{"IF NOT EXISTS " if if_not_exists}#{collection_name}",
             engine: engine,
             columns: col_strings,
             engine_options: engine_options,
@@ -84,7 +92,10 @@ module ActiveRecord
         def create_fts(name, fulltext:, **options, &block)
           create_collection(name, engine: :document_strict, **options, &block)
           Array(fulltext).each do |col|
-            create_fulltext_index("#{name}_#{col}_ft", on: name, column: col)
+            index = "#{name}_#{col}_ft"
+            next if options[:if_not_exists] && index_name_exists?(name, index)
+
+            create_fulltext_index(index, on: name, column: col)
           end
         end
 
@@ -191,6 +202,18 @@ module ActiveRecord
         # List all collections in the current database.
         def collections
           execute_nodedb(NodeDB::SQL::Collection.show).map { |r| r["name"] }
+        end
+
+        private
+
+        def check_collection_options!(options)
+          unknown = options.reject { |key, value| key == :id && value == false }
+          return if unknown.empty?
+
+          given = unknown.map { |key, value| "#{key}: #{value.inspect}" }.join(", ")
+          raise ArgumentError, "unknown collection option #{given}. " \
+            "Valid options: engine:, engine_options:, bitemporal:, if_not_exists:, id: false. " \
+            "Engine settings go in engine_options:, as in engine_options: {vector_field: \"embedding\", dim: 3}"
         end
       end
     end

@@ -121,19 +121,28 @@ module ActiveRecord
           # but only a session bound to that tenant can DESCRIBE them —
           # and they don't belong in the default tenant's schema.rb.
           rows = begin
-            @connection.execute("DESCRIBE #{name}").to_a
+            probe { @connection.execute("DESCRIBE #{name}").to_a }
           rescue ActiveRecord::StatementInvalid
             return
           end
-          @dumped << name
           engine = detect_engine(rows)
+          vector_options = vector_engine_options(rows) if engine == "vector"
+          return skip_vector_collection(name, stream) if engine == "vector" && !vector_options
+
+          @dumped << name
           return dump_array(name, rows, stream) if engine == "array"
 
           helper = ENGINE_HELPER[engine] || "create_collection"
           user_columns = extract_user_columns(rows)
 
+          if vector_options
+            stream.puts "  # NodeDB does not report the metric, m, ef_construction, quantization, storage_dtype and"
+            stream.puts "  # payload_indexes of #{name.inspect}. Add the ones you set to engine_options:."
+          end
+
           stream.print "  #{helper} #{name.inspect}"
           stream.print ", engine: :#{engine}" if helper == "create_collection" && engine
+          stream.print ", engine_options: {#{vector_options}}" if vector_options
           stream.print ", bitemporal: true" if bitemporal?(name)
           if user_columns.any?
             stream.puts " do |t|"
@@ -146,6 +155,32 @@ module ActiveRecord
             stream.puts
           end
           dump_indexes(name, stream)
+          stream.puts
+        end
+
+        # For a query that can fail. An error aborts an open transaction, and a
+        # nested transaction limits that to this query. Without it, DESCRIBE
+        # then fails for each later collection, and the dump leaves them out.
+        def probe(&query)
+          @connection.transaction_open? ? @connection.transaction(requires_new: true, &query) : query.call
+        end
+
+        # The vector engine requires `vector_field` and `dim`, and NodeDB
+        # reports neither. One VECTOR column gives both.
+        def vector_engine_options(rows)
+          vectors = rows.filter_map do |row|
+            dim = row["type"][/\AVECTOR\s*\(\s*(\d+)\s*\)/i, 1]
+            [row["field"], dim.to_i] if dim
+          end
+          return unless vectors.one?
+
+          field, dim = vectors.first
+          "vector_field: #{field.inspect}, dim: #{dim}"
+        end
+
+        def skip_vector_collection(name, stream)
+          stream.puts "  # vector collection #{name.inspect} is not dumped: NodeDB does not report which column is its"
+          stream.puts "  # vector_field, and it does not have exactly one VECTOR column. Create it in db/seeds.rb or a setup task."
           stream.puts
         end
 
@@ -177,12 +212,46 @@ module ActiveRecord
                 stream.puts "  # #{label} is not dumped: create_fulltext_index takes one column and lower-case names."
               end
             when "vector"
-              stream.puts "  # #{label} is not dumped: NodeDB does not report its metric. After a schema load, run:"
-              stream.puts "  #   create_vector_index #{name.inspect}, on: #{table.inspect}, column: #{field.inspect}, dim: ..., metric: ..."
+              dump_vector_index(name, table, field, label, stream)
             else
               stream.puts "  # #{label} is not dumped."
             end
           end
+        end
+
+        # What create_vector_index leaves to the server.
+        VECTOR_INDEX_DEFAULTS = {"index_type" => "hnsw", "hnsw_m" => "16", "hnsw_ef_construction" => "200"}.freeze
+
+        def dump_vector_index(name, table, field, label, stream)
+          plain = [name, table, field].all? { |value| UNQUOTED_NAME.match?(value) }
+          status = plain ? vector_index_status(table, field) : {}
+          dim = status["dimensions"]&.to_i || "..."
+          # The server reports `innerproduct` and accepts `inner_product`.
+          metric = status["metric"]&.sub(/\Ainnerproduct\z/i, "inner_product")&.inspect || "..."
+          call = "create_vector_index #{name.inspect}, on: #{table.inspect}, column: #{field.inspect}, dim: #{dim}, metric: #{metric}"
+          set = status.slice(*VECTOR_INDEX_DEFAULTS.keys).to_a - VECTOR_INDEX_DEFAULTS.to_a
+          return stream.puts("  #{call}") if status.any? && set.empty?
+
+          reason = if !plain
+            "create_vector_index takes one column and lower-case names. After a schema load, run"
+          elsif status.empty?
+            "NodeDB reports its metric only when it holds a vector. After a schema load, run"
+          else
+            "create_vector_index cannot set #{set.map { |key, value| "#{key} #{value.inspect}" }.join(", ")}. " \
+              "To take the server defaults, run after a schema load"
+          end
+          stream.puts "  # #{label} is not dumped: #{reason}:"
+          stream.puts "  #   #{call}"
+        end
+
+        # The server raises for an index that holds no vector yet.
+        def vector_index_status(table, field)
+          probe { @connection.execute_nodedb("SHOW VECTOR INDEX status ON #{table}.#{field}") }
+            .to_h { |row| row.values_at("property", "value") }
+        rescue ActiveRecord::QueryAborted
+          raise
+        rescue ActiveRecord::StatementInvalid
+          {}
         end
 
         # DESCRIBE gives an array's dims (`INT64 DIM [0..9]`), attrs and
@@ -216,7 +285,7 @@ module ActiveRecord
         # bitemporal collection and errors "requires a bitemporal
         # collection" otherwise. Any error means "don't emit the flag".
         def bitemporal?(name)
-          @connection.execute("SELECT 1 FROM #{name} FOR SYSTEM_TIME AS OF 1 LIMIT 1")
+          probe { @connection.execute("SELECT 1 FROM #{name} FOR SYSTEM_TIME AS OF 1 LIMIT 1") }
           true
         rescue ActiveRecord::StatementInvalid
           false

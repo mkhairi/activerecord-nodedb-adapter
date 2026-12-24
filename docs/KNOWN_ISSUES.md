@@ -66,12 +66,23 @@ You write idiomatic AR; the adapter swallows the workaround:
 
 - **`schema.rb` does not hold every index** — it holds `add_index` for
   btree indexes of a lower-case table, and `create_fulltext_index` for
-  lower-case, one-column fulltext indexes. Vector, sparse, spatial and sorted
+  lower-case, one-column fulltext indexes. It holds `create_vector_index` for
+  a vector index that holds a vector at the time of the dump. NodeDB does not
+  report the metric of an empty one, so that index gets a comment line. The
+  dump of the same schema can then differ between a database with rows and one
+  without. A vector index with its own `INDEX_TYPE`, `M` or `EF_CONSTRUCTION`
+  gets a comment line too. Sparse, spatial and sorted
   indexes get a comment line only. `db:migrate` on an empty database loads
   `schema.rb` and marks its migrations as run, so a `create_*` call in a
   migration does not run there. Run these calls from `db/seeds.rb` or a setup
   task. A btree index on a nested field such as `$.a.b` gets a comment line
   too. A mixed-case collection is not in `schema.rb` at all.
+- **`schema.rb` does not hold every vector-engine collection** — NodeDB does
+  not report the `WITH` options of the vector engine. The dumper takes
+  `vector_field` and `dim` from the `VECTOR(n)` column. A collection with two
+  or more of them gets a comment line. `metric`, `m`, `ef_construction`,
+  `quantization`, `storage_dtype` and `payload_indexes` are never in
+  `schema.rb`, so a load uses the server defaults, such as `cosine`.
 - **`schema.rb` does not hold row policies** — every task that loads
   `schema.rb` leaves them out: `db:schema:load`, `db:setup`, `db:reset`, and
   `db:prepare` or `db:migrate` on a missing or empty database when
