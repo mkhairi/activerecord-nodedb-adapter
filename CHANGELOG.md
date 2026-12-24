@@ -10,6 +10,31 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+## [0.1.0.alpha.31] — 2026-12-24
+
+Tracks NodeDB upstream 0.7.2 at `c813428a0`. Requires NodeDB upstream
+`main` at `c813428a0` or newer and `nodedb-ruby >= 0.1.0.alpha.22`.
+
+### Security
+
+- `graph_algo` wrote option text into the SQL as it was, so text from user
+  input was able to change the statement or add another one. The options are
+  now quoted or checked, see Breaking. Every version up to
+  `0.1.0.alpha.30` is affected.
+  Upgrade if your app passes user input to `graph_algo`. This version requires
+  `nodedb-ruby >= 0.1.0.alpha.22`, which holds the fix.
+
+### Breaking
+
+- `graph_algo` now quotes `from:`, `source:` and `edge_label:` itself. Pass the
+  plain id or label, such as `from: "alice"`. A value that the caller quoted is
+  quoted twice and matches no node, so remove the quotes.
+- `personalization:` in `graph_algo` takes a Hash. A JSON String raises
+  `ArgumentError`.
+- Every other scalar option of `graph_algo` must be a number or a bare word:
+  letters, digits, `_`, `.`, `+` and `-`, without `--`. Any other value raises
+  `ArgumentError`.
+
 ### Documentation
 
 - The graph, bitemporal and full-text pages and the README match NodeDB
