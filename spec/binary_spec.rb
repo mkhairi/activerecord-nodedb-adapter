@@ -1,8 +1,8 @@
 require "spec_helper"
 require "securerandom"
 
-# NodeDB stores the text of an inline '\\x...' literal, so the adapter writes
-# X'...' instead. Every inline path must keep the bytes.
+# The adapter writes X'...' for binary data. Every inline path must keep the
+# bytes.
 RSpec.describe "BYTEA columns" do
   let(:raw) { "a\\b\x00\xFF'c\\x41".b }
 

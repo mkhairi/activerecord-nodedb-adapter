@@ -3,7 +3,7 @@
 > ## ⚠️ ALPHA — DO NOT USE IN PRODUCTION
 >
 > Version: **`0.1.0.alpha.31`**. Requires NodeDB **0.7.2**, upstream
-> `main` at `c813428a0` or newer, and
+> `main` at `6dc90172e` or newer, and
 > `nodedb-ruby >= 0.1.0.alpha.22`.
 >
 > This adapter is **experimental and unaudited**. It has **never been used or
@@ -43,10 +43,10 @@ handling and SQL building.
 | Migration DSL     | Working — `create_collection` (with `bitemporal:` flag), `create_vector_index`, `drop_collection` |
 | Model concerns    | Vector, Graph (with `graph_stats`), Timeseries, Spatial, KV, FTS |
 | Ops surface       | `show_stats` / `show_metrics` / `show_memory` / `show_roles` / `show_tenant` / `show_tenants` / `set_tenant` |
-| Test suite        | 423 examples against live NodeDB on `c813428a0` |
+| Test suite        | 425 examples against live NodeDB on `6dc90172e` |
 | Rails versions    | 8.1, checked on 8.1.3 |
 | Ruby versions     | 4.0+ (developed on 4.0.1) |
-| NodeDB versions   | **0.7.2**, `main` at `c813428a0` or newer (latest retest 2026-12-24) |
+| NodeDB versions   | **0.7.2**, `main` at `6dc90172e` or newer (latest retest 2026-12-24) |
 | Sample app        | [mkhairi/nodedb-on-rails](https://github.com/mkhairi/nodedb-on-rails) (Rails 8.1, full CRUD demo across every NodeDB engine + ops dashboard + personalized PageRank + bitemporal AuditLog) |
 
 ## Installation
@@ -510,7 +510,7 @@ end
 
 - Ruby 4.0+
 - Rails 8.1 (checked on 8.1.3). 8.2 is not supported yet.
-- **NodeDB 0.7.2**, upstream `main` at `c813428a0` or newer, pgwire on
+- **NodeDB 0.7.2**, upstream `main` at `6dc90172e` or newer, pgwire on
   port 6432 (and 6433 for the native transport). Until NodeDB 1.0, this
   gem supports only the latest NodeDB build.
   - NodeDB can change its on-disk format between builds. Start with a
@@ -587,7 +587,7 @@ Moved to [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md) — NodeDB-side
 quirks grouped by user impact (adapter-compensated, requires awareness).
 Per-bug reproductions and workaround history
 live in the [issue tracker](https://github.com/mkhairi/activerecord-nodedb-adapter/issues?q=%22%5Bupstream%3ANodeDB%5D%22).
-Last retested 2026-12-24 against upstream `c813428a0`.
+Last retested 2026-12-24 against upstream `6dc90172e`.
 
 ## License
 
