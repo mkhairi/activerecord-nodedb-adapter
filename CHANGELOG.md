@@ -61,6 +61,8 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   Use the connection that holds the lock, or pass `timeout_seconds:`.
 - A forked child that left a `with_advisory_lock` block removed the lock of its
   parent.
+- `as_of` rounded a time to the nearest millisecond, and then showed a version
+  that is newer than the time. It now rounds down.
 - A rollback of a `change` migration drops what `create_collection`,
   `create_timeseries`, `create_kv`, `create_columnar`, `create_spatial`,
   `create_document_strict`, `create_fts`, `create_vector_index`,

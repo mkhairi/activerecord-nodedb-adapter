@@ -67,17 +67,22 @@ module NodeDB
       relation.from("#{relation.model.quoted_table_name} AS OF SYSTEM TIME #{system_time}")
     end
 
+    # One row never has two versions with the same `_ts_system`: the server
+    # keeps only the last write of a transaction.
     def self.version_rows(rows, include_tombstones:)
       rows = rows.to_a
       rows = rows.reject { |row| row["_ts_valid_until"].to_i == TOMBSTONE_VALID_UNTIL } unless include_tombstones
       rows.sort_by { |row| row["_ts_system"].to_i }
     end
 
-    # Time-ish → millisecond epoch literal for AS OF SYSTEM TIME.
+    # Time-ish → millisecond epoch literal for AS OF SYSTEM TIME. Rounds down:
+    # a later millisecond can hold a version that did not exist yet. The round
+    # to microseconds comes first, because `Time.at(ms / 1000.0)` holds a Float
+    # that is up to 0.12 microseconds too low.
     def self.system_time_ms(time)
       case time
       when Integer then time
-      else (time.to_time.to_f * 1000).round
+      else (time.to_time.to_r.round(6) * 1000).floor
       end
     end
   end

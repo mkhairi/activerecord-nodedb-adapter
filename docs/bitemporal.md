@@ -56,6 +56,9 @@ AuditLog.as_of(1.hour.ago)
 
 The rows come back as hashes.
 
+`as_of` rounds a time down to the millisecond. It also takes an integer, such
+as a `_ts_system` value.
+
 ### Scopes
 
 The three helpers apply the conditions of the scope they are called on:
