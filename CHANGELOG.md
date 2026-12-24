@@ -18,6 +18,16 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   not call `remove_index` after it. The change comes from the server.
 - `within_distance` finds points across the antimeridian. The change comes
   from the server.
+- The error for a `CREATE COLLECTION` over a dropped name in a transaction now
+  says how to get the rows back or create the name again.
+
+### Fixed
+
+- `drop_vector_index` and `drop_fulltext_index` on a missing index no longer
+  abort the open transaction, so the rest of a migration runs.
+- Over the native transport, `table_exists?` and `data_source_exists?` of a
+  missing name no longer abort a transaction that Rails opened. A transaction
+  opened with a raw `BEGIN` is still aborted.
 
 ### Documentation
 

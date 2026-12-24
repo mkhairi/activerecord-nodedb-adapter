@@ -216,6 +216,25 @@ RSpec.describe NodeDB::Vector, :integration do
     expect(results.map { |r| r["distance"] }).to match([be_within(1e-6).of(0.0), be_within(1e-6).of(0.27)])
   end
 
+  it "drop_vector_index of a missing index leaves a transaction usable" do
+    conn.transaction do
+      conn.drop_vector_index("never_existed_#{SecureRandom.hex(2)}")
+      conn.execute("INSERT INTO #{collection_name} (id, title) VALUES ('a3', 'After the drop')")
+    end
+
+    expect(conn.select_values("SELECT id FROM #{collection_name} WHERE id = 'a3'")).to eq(["a3"])
+  end
+
+  it "drop_vector_index removes the index" do
+    index = "idx_#{collection_name}_emb"
+    names = -> { conn.show_indexes(collection_name).map { |r| r["index_name"] } }
+    expect(names.call).to include(index)
+
+    conn.drop_vector_index(index)
+
+    expect(names.call).not_to include(index)
+  end
+
   it "keeps the columns of sibling classes apart" do
     parent = Class.new(ActiveRecord::Base) do
       self.abstract_class = true

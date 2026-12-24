@@ -94,6 +94,25 @@ RSpec.describe NodeDB::FullTextSearch, :integration do
       .not_to raise_error
   end
 
+  it "drop_fulltext_index of a missing index leaves a transaction usable" do
+    conn.transaction do
+      conn.drop_fulltext_index("never_existed_#{SecureRandom.hex(2)}")
+      conn.execute("INSERT INTO #{collection_name} (id, title, body) VALUES ('p3', 'C', 'after the drop')")
+    end
+
+    expect(conn.select_values("SELECT id FROM #{collection_name} WHERE id = 'p3'")).to eq(["p3"])
+  end
+
+  it "drop_fulltext_index removes the index" do
+    index = "#{collection_name}_body_ft"
+    names = -> { conn.show_indexes(collection_name).map { |r| r["index_name"] } }
+    expect(names.call).to include(index)
+
+    conn.drop_fulltext_index(index)
+
+    expect(names.call).not_to include(index)
+  end
+
   it "rejects engine: :fts, which NodeDB does not have" do
     other = "#{collection_name}_x"
     expect { conn.create_collection(other, engine: :fts) { |t| t.text :body } }

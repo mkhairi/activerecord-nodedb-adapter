@@ -138,7 +138,10 @@ You write idiomatic AR; the adapter swallows the workaround:
   again: `CREATE COLLECTION over soft-deleted collection cannot run inside a
   transaction block`. Create the collection in a migration of its own with
   `disable_ddl_transaction!`, or run `DROP COLLECTION <name> PURGE` as an
-  admin first.
+  admin first. Both ways delete the dropped rows. To get the dropped rows back,
+  run `UNDROP COLLECTION <name>` instead. The collection then exists, and
+  `db:migrate` raises `already exists`. Skip the create in that migration
+  when `collections.include?("<name>")`.
 - **`add_index(unique: true)` on duplicate values in a migration** — NodeDB
   raises at COMMIT and creates no index, but keeps the rest of the
   migration. Rails records the version, so a second `db:migrate` does

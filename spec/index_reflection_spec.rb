@@ -279,6 +279,18 @@ RSpec.describe "Index reflection", :integration do
         expect { conn.indexes("a.b") }.to raise_error(ActiveRecord::StatementInvalid)
       end
 
+      it "R3 leaves a transaction usable after table_exists? of a missing name" do
+        conn.transaction do
+          expect(conn.table_exists?("kept_dump_ix_nope_#{suffix}")).to be(false)
+          conn.execute("INSERT INTO #{table} (id, a) VALUES ('1', 'x')")
+          expect(conn.table_exists?("kept_dump_ix_nope_#{suffix}")).to be(false)
+          expect(conn.table_exists?(table)).to be(true)
+          conn.execute("INSERT INTO #{table} (id, a) VALUES ('2', 'x')")
+        end
+
+        expect(conn.select_values("SELECT id FROM #{table}").sort).to eq(["1", "2"])
+      end
+
       it "R4 returns a nested field as an expression and leaves it out of the dump" do
         conn.execute(%(CREATE UNIQUE INDEX nest_#{suffix} ON #{table} ("a.b")))
 
@@ -383,12 +395,18 @@ RSpec.describe "Index reflection", :integration do
             context.rollback
 
             if ddl_transaction
-              expect { context.migrate }.to raise_error(StandardError) { |e| expect(e.cause.message).to include("soft-deleted") }
+              expect { context.migrate }.to raise_error(StandardError) do |e|
+                expect(e.cause).to be_an_instance_of(ActiveRecord::StatementInvalid)
+                expect(e.cause.cause).to be_a(PG::Error)
+                expect(e.cause.message).to include("soft-deleted", "UNDROP COLLECTION", "disable_ddl_transaction!")
+              end
               expect(context.get_all_versions).not_to include(version)
+
+              conn.execute("UNDROP COLLECTION #{created}")
             else
               context.migrate
-              expect(conn.collections).to include(created)
             end
+            expect(conn.collections).to include(created)
           end
         ensure
           purge(created)

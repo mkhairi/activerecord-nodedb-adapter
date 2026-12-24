@@ -372,7 +372,11 @@ module ActiveRecord
       def data_source_exists?(name)
         return super unless native_transport?
 
-        query(NodeDB::SQL::Collection.describe(name.to_s), "SCHEMA")
+        # A missing name is an error, which aborts an open transaction. A nested
+        # transaction limits it to this query. Rails sends a savepoint, or
+        # ROLLBACK AND CHAIN when the transaction has no statement yet.
+        describe = proc { query(NodeDB::SQL::Collection.describe(name.to_s), "SCHEMA") }
+        transaction_open? ? transaction(requires_new: true, &describe) : describe.call
         true
       rescue ActiveRecord::NoDatabaseError
         raise
@@ -516,10 +520,17 @@ module ActiveRecord
         raise ex.set_pool(@pool)
       end
 
+      SOFT_DELETED_HINT = "This name was dropped, and the server still keeps its rows. " \
+        "To get them back, run UNDROP COLLECTION <name>. The collection then exists, so do not create it again. " \
+        "To delete them, create the name outside a transaction (disable_ddl_transaction! in a migration), " \
+        "or run DROP COLLECTION <name> PURGE as an admin first."
+      private_constant :SOFT_DELETED_HINT
+
       # Over pgwire the connect succeeds, and the first statement gets the
       # FATAL error. DROP DATABASE on a missing name has the same SQLSTATE
       # with severity ERROR. There the connected database exists.
       def translate_exception(exception, message:, sql:, binds:)
+        message = "#{message.chomp}\n#{SOFT_DELETED_HINT}" if message.include?("over soft-deleted collection")
         return super unless exception.is_a?(PG::InvalidCatalogName)
         return super unless exception.result&.error_field(PG::PG_DIAG_SEVERITY) == "FATAL"
 
