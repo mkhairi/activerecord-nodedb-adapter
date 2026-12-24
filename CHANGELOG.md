@@ -47,6 +47,16 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 ### Added
 
 - `create_collection` and the engine helpers take `if_not_exists: true`.
+- `NodeDB::SparseVector`: `sparse_vector_column` reads and writes a
+  `SPARSEVECTOR` column as a Hash, and
+  `nearest_sparse(column, query, limit:)` returns a relation of records, best
+  match first, with `search_score`. Without it a Hash was stored as text that
+  NodeDB does not index. A value that is not a sparse vector raises
+  `ArgumentError`. See `docs/sparse_vector.md`.
+- `t.sparse_vector :terms` and `add_column :docs, :terms, :sparse_vector` in
+  migrations.
+- A `SPARSEVECTOR` column reports `SPARSEVECTOR` as its `sql_type`. It was
+  `text`.
 
 ### Fixed
 

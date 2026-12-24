@@ -63,6 +63,7 @@ keeps types, sequences and functions.
 | Engine | Module | Guide |
 |--------|--------|-------|
 | Vector search | `NodeDB::Vector` | [vector.md](vector.md) |
+| Sparse vector search | `NodeDB::SparseVector` | [sparse_vector.md](sparse_vector.md) |
 | Graph | `NodeDB::Graph` | [graph.md](graph.md) |
 | Timeseries | `NodeDB::Timeseries` | [timeseries.md](timeseries.md) |
 | Spatial | `NodeDB::Spatial` | [spatial.md](spatial.md) |

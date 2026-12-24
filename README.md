@@ -41,9 +41,9 @@ handling and SQL building.
 | ----------------- | ----- |
 | AR base adapter   | Working — extends PostgreSQLAdapter, prepared statements on over pgwire |
 | Migration DSL     | Working — `create_collection` (with `bitemporal:` flag), `create_vector_index`, `drop_collection` |
-| Model concerns    | Vector, Graph (with `graph_stats`), Timeseries, Spatial, KV, FTS |
+| Model concerns    | Vector, SparseVector, Graph (with `graph_stats`), Timeseries, Spatial, KV, FTS |
 | Ops surface       | `show_stats` / `show_metrics` / `show_memory` / `show_roles` / `show_tenant` / `show_tenants` / `set_tenant` |
-| Test suite        | 577 examples against live NodeDB on `6dc90172e` |
+| Test suite        | 649 examples against live NodeDB on `6dc90172e` |
 | Rails versions    | 8.1, checked on 8.1.4.1 |
 | Ruby versions     | 4.0+ (developed on 4.0.1) |
 | NodeDB versions   | **0.7.2**, `main` at `6dc90172e` or newer (latest retest 2026-12-24) |
@@ -176,6 +176,22 @@ The result rows expose NodeDB's internal surrogate IDs and the distance
 under the index `metric`. See [`docs/vector.md`](docs/vector.md).
 The rows leave out the document's other fields, so look up content with a
 follow-up `find` if needed.
+
+### Sparse vector search
+
+```ruby
+class Doc < ApplicationRecord
+  include NodeDB::SparseVector
+  sparse_vector_column :terms       # t.sparse_vector :terms, on a document_strict collection
+end
+
+Doc.create!(id: "a", topic: "db", terms: { 3 => 1.0, 7 => 0.5 })
+hits = Doc.where(topic: "db").nearest_sparse(:terms, { 3 => 1.0 }, limit: 10)
+hits.first.search_score  # => Float
+```
+
+The result is a relation of records, best match first. See
+[`docs/sparse_vector.md`](docs/sparse_vector.md).
 
 ### Graph
 
@@ -465,11 +481,12 @@ create_document_strict :articles do |t|
   t.text     :id, primary_key: true
   t.text     :title
   t.vector   :embedding, dim: 384   # VECTOR(384)
+  t.sparse_vector :terms            # SPARSEVECTOR
   t.geometry :geom                  # GEOMETRY
 end
 ```
 
-`t.vector` requires `dim:`. Both are shorthand for the raw-SQL column
+`t.vector` requires `dim:`. All three are shorthand for the raw-SQL column
 form (`t.column :embedding, "VECTOR(384)"`), which keeps working.
 
 Notes: `t.string` emits `varchar` and `t.datetime` emits `timestamp`
@@ -604,11 +621,11 @@ end
       skips internal collections, writes ND arrays as `create_array` and
       materialized views as `execute "CREATE MATERIALIZED VIEW ..."`,
       honors `ActiveRecord::SchemaDumper.ignore_tables`
-- [x] Type casters: `attribute :col, :vector` / `:json` / `:geometry`
+- [x] Type casters: `attribute :col, :vector` / `:sparse_vector` / `:json` / `:geometry`
 - [x] Quoting hooks: `Array<Numeric>` → VECTOR literal, `Hash` → JSON literal
 - [x] `connection.with_settings { … }` block for scoped session vars
-- [x] Model concerns: `NodeDB::Vector`, `Graph`, `Timeseries`, `Spatial`, `KV`,
-      `FullTextSearch`
+- [x] Model concerns: `NodeDB::Vector`, `SparseVector`, `Graph`, `Timeseries`,
+      `Spatial`, `KV`, `FullTextSearch`
 - [x] `record.destroy` persists transactionally with no adapter override
 - [x] `Graph.silence_libpq_noise` filter for harmless libpq stderr warnings
 - [x] `create_fts(name, fulltext: [...])` — document_strict collection + `CREATE FULLTEXT INDEX` (NodeDB removed the `fts` engine)
@@ -618,8 +635,8 @@ end
 - [x] `Graph#graph_algo(:pagerank, personalization: {...})` — personalized PageRank with Hash → JSON encoding (via nodedb-ruby `SQL::Graph.algo`)
 - [x] `connection.show_stats / show_metrics / show_memory / show_roles / show_tenant / show_tenants / set_tenant` — operational SHOW surface; tenant identifier args validated through a strict allowlist to avoid SQL-injection through the bare-identifier interpolation
 - [x] Sample Rails 8 app with full CRUD walkthrough: [mkhairi/nodedb-on-rails](https://github.com/mkhairi/nodedb-on-rails)
-- [x] Migration column methods: `t.vector :embedding, dim: 384` and
-      `t.geometry :geom` work inside `create_collection` / `create_table`
+- [x] Migration column methods: `t.vector :embedding, dim: 384`,
+      `t.sparse_vector :terms` and `t.geometry :geom` work inside `create_collection` / `create_table`
       blocks (previously required `t.column :embedding, "VECTOR(384)"`)
 - [x] `insert_all` / `insert_all!` / `upsert_all` — inherited PG batch
       paths verified on live NodeDB (single multi-row VALUES statement;
