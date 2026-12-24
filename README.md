@@ -43,7 +43,7 @@ handling and SQL building.
 | Migration DSL     | Working — `create_collection` (with `bitemporal:` flag), `create_vector_index`, `drop_collection` |
 | Model concerns    | Vector, Graph (with `graph_stats`), Timeseries, Spatial, KV, FTS |
 | Ops surface       | `show_stats` / `show_metrics` / `show_memory` / `show_roles` / `show_tenant` / `show_tenants` / `set_tenant` |
-| Test suite        | 437 examples against live NodeDB on `6dc90172e` |
+| Test suite        | 502 examples against live NodeDB on `6dc90172e` |
 | Rails versions    | 8.1, checked on 8.1.4.1 |
 | Ruby versions     | 4.0+ (developed on 4.0.1) |
 | NodeDB versions   | **0.7.2**, `main` at `6dc90172e` or newer (latest retest 2026-12-24) |
@@ -358,17 +358,57 @@ A dim also takes its type and bounds as a String, such as
 GEOREF or `WITH` options, so a schema load uses the server defaults for
 those.
 
-### Engine-specific WITH options
+NodeDB refuses `CREATE ARRAY` in a transaction. Call
+`disable_ddl_transaction!` in a migration that uses `create_array`.
 
-Pass `engine_options:` to thread arbitrary settings into the `WITH (...)`
-clause:
+### Rollback with `change`
+
+Every `create_*` helper works in `change`. A rollback drops what the helper
+made: the collection, the index or the array.
 
 ```ruby
-create_collection :metrics, engine: :timeseries,
-  engine_options: { retention: "7d", compression: "zstd" }
-# CREATE COLLECTION metrics (...)
-# WITH (engine='timeseries', retention='7d', compression='zstd')
+class CreateArticles < ActiveRecord::Migration[8.1]
+  def change
+    create_document_strict :articles do |t|
+      t.text   :id, primary_key: true
+      t.vector :embedding, dim: 384
+    end
+    create_vector_index :idx_emb, on: :articles, column: :embedding, dim: 384
+  end
+end
 ```
+
+`drop_collection`, `drop_vector_index`, `drop_fulltext_index`, `drop_array`
+and `execute_nodedb` have no inverse. In `change`, a rollback raises
+`ActiveRecord::IrreversibleMigration` before it runs any SQL. Use `up` and
+`down` for these.
+
+A dropped collection keeps its name until NodeDB purges it, so `db:migrate`
+after `db:rollback` can raise. See
+[`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md#requires-user-awareness).
+
+### Engine-specific WITH options
+
+Pass `engine_options:` to add engine settings to the `WITH (...)` clause:
+
+```ruby
+create_collection :items, engine: :vector,
+  engine_options: { vector_field: "embedding", dim: 384, metric: "l2" } do |t|
+  t.text   :id, primary_key: true
+  t.vector :embedding, dim: 384
+end
+# CREATE COLLECTION items (...)
+# WITH (engine='vector', vector_field='embedding', dim='384', metric='l2')
+```
+
+NodeDB ignores a key that it does not know and raises no error, so check the
+spelling. On a timeseries collection it ignores `retention:` and
+`compression:` too. To expire rows, run `CREATE RETENTION POLICY`.
+
+`create_collection` takes `engine:`, `engine_options:`, `bitemporal:` and
+`if_not_exists:`, and `id: false`, which does nothing. Any other option raises
+`ArgumentError`. A rollback drops the collection, also when `if_not_exists:
+true` found it already there.
 
 ### Strict-schema collections
 

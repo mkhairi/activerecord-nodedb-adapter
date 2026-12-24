@@ -6,6 +6,7 @@ require_relative "nodedb/schema_statements"
 require_relative "nodedb/schema_creation"
 require_relative "nodedb/table_definition"
 require_relative "nodedb/schema_dumper"
+require_relative "nodedb/command_recorder"
 require_relative "nodedb/schema_migration"
 require_relative "nodedb/internal_metadata"
 require_relative "nodedb/connection_pool_patch"
@@ -65,7 +66,8 @@ module ActiveRecord
       # for strict-schema tables.
       def create_table(table_name, **options, &block)
         if options[:engine]
-          create_collection(table_name, engine: options[:engine], **options.except(:engine), &block)
+          # Rails adds the two private options in a migration for Rails 7.0 or older.
+          create_collection(table_name, **options.except(:_uses_legacy_table_name, :_skip_validate_options), &block)
         else
           super
         end
