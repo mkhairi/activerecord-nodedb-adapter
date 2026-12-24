@@ -194,8 +194,8 @@ SocialNode.graph_algo(:pagerank, personalization: { "alice" => 1.0 })
 
 # Persistent O(1) edge-store counters, scoped to this model's collection
 SocialNode.graph_stats
-# => [{ "collection" => "social_nodes", "node_count" => "4",
-#       "edge_count" => "2", "distinct_label_count" => "1",
+# => [{ "collection" => "social_nodes", "node_count" => 4,
+#       "edge_count" => 2, "distinct_label_count" => 1,
 #       "labels" => "[{\"count\":2,\"label\":\"follows\"}]" }]
 SocialNode.graph_stats(verbose: true)   # one row per (collection, label)
 SocialNode.graph_stats(as_of: 1.hour.ago.to_i * 1000)
