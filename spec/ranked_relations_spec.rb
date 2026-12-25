@@ -1,0 +1,382 @@
+require "spec_helper"
+require "securerandom"
+require_relative "support/ranked_search"
+
+# fts_search and nearest_vector return a ranked relation. The ids run against
+# the ranking, so a lost ORDER BY shows.
+RSpec.describe "fts_search and nearest_vector relations", :integration do
+  shared_examples "ranked relations" do
+    let(:conn) { ActiveRecord::Base.connection }
+    let(:suffix) { SecureRandom.hex(4) }
+    let(:name) { "test_articles_#{suffix}" }
+    let(:kids_name) { "test_articles_k#{suffix}" }
+    let(:query) { [1.0, 0.0, 0.0] }
+    let(:kid) do
+      table = kids_name
+      stub_const("RankedKid", Class.new(ActiveRecord::Base) do
+        self.table_name = table
+        self.primary_key = "id"
+      end)
+    end
+    let(:doc) do
+      table = name
+      kid_class = kid.name
+      stub_const("RankedRow", Class.new(ActiveRecord::Base) do
+        self.table_name = table
+        self.primary_key = "id"
+        self.inheritance_column = "kind"
+        include NodeDB::FullTextSearch
+        include NodeDB::Vector
+
+        fts_column :body
+        fts_column :title
+        vector_column :embedding, dim: 3
+        has_many :kids, class_name: kid_class, foreign_key: "doc_id"
+      end)
+    end
+    # "n" has no vector.
+    let(:rows) do
+      [
+        ["e", "t1", "solar", "gardening", [0.0, 0.0, 1.0]],
+        ["d", "t2", "a", "solar aa bb cc dd ee", [0.1, 1.0, 0.0]],
+        ["c", "t2", "b", "solar aa bb", [0.5, 0.5, 0.0]],
+        ["b", "t1", "c", "solar aa", [0.9, 0.1, 0.0]],
+        ["a", "t2", "d", "solar", [1.0, 0.0, 0.0]],
+        ["n", "t1", "e", "moon", nil]
+      ]
+    end
+    # Each search, with the ids it returns in order and the SQL that ranks.
+    let(:searches) do
+      {
+        "fts_search" => [
+          ->(scope, **options) { scope.fts_search("solar", **options) },
+          %w[a b c d], "bm25_score(body, 'solar')", "DESC", :search_score
+        ],
+        "nearest_vector" => [
+          ->(scope, limit: 20) { scope.nearest_vector(query, limit: limit) },
+          %w[a b c d e], "vector_distance(embedding, ARRAY[1.0, 0.0, 0.0])", "ASC", :search_distance
+        ]
+      }
+    end
+
+    before do
+      conn.create_fts(name, fulltext: [:body, :title]) do |t|
+        t.text :id, primary_key: true
+        t.text :kind
+        t.text :tenant
+        t.text :title
+        t.text :body
+        t.text :mark
+        t.vector :embedding, dim: 3
+      end
+      conn.create_collection(kids_name, engine: :document_strict, id: false) do |t|
+        t.text :id, primary_key: true
+        t.text :doc_id
+      end
+      seed
+      # "a" has no kid, so a join drops the best row.
+      %w[b b b c e].each_with_index { |doc_id, i| kid.create!(id: "k#{i}", doc_id: doc_id) }
+    end
+
+    after do
+      conn.drop_collection(name, if_exists: true)
+      conn.drop_collection(kids_name, if_exists: true)
+    end
+
+    def seed
+      conn.execute("DELETE FROM #{name}")
+      rows.each do |id, tenant, title, body, embedding|
+        vector = embedding ? "ARRAY#{embedding}" : "NULL"
+        conn.execute("INSERT INTO #{name} (id, tenant, title, body, embedding) VALUES ('#{id}', '#{tenant}', '#{title}', '#{body}', #{vector})")
+      end
+    end
+
+    def sql_of
+      log = []
+      callback = lambda { |*, payload| log << payload[:sql] unless payload[:name] == "SCHEMA" }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { yield }
+      log
+    end
+
+    def each_search
+      searches.each { |label, (search, ids, sql, direction, reader)| yield label, search, ids, sql, direction, reader }
+    end
+
+    it "returns records best first, with the values of the raw SQL" do
+      each_search do |label, search, ids, sql, direction, reader|
+        where = "WHERE text_match(body, 'solar')" if label == "fts_search"
+        raw = conn.select_all("SELECT id, #{sql} AS s FROM #{name} #{where} ORDER BY #{sql} #{direction} LIMIT 20")
+        hits = search.call(doc.all).to_a
+
+        expect(hits).to all(be_a(doc))
+        expect(hits.map(&:id)).to eq(ids), label
+        expect(hits.map { |hit| [hit.id, hit.public_send(reader)] }).to eq(raw.map { |row| [row["id"], row["s"].to_f] })
+        expect(hits.map(&reader)).to all(be_a(Float))
+        expect(hits.first.body).to eq("solar")
+      end
+    end
+
+    # NodeDB reads DESC on a distance as ascending, so only the SQL shows it.
+    it "sorts a distance ascending and a score descending" do
+      each_search do |_, search, _, _, direction|
+        sql = sql_of { search.call(doc.all).load }.last
+
+        expect(sql).to match(/ORDER BY (bm25_score|vector_distance)\(.*\) #{direction} LIMIT/)
+      end
+    end
+
+    it "applies where before and after the ranking, a literal OR, none and default_scope" do
+      scoped = Class.new(doc) do
+        self.inheritance_column = nil
+        default_scope { where(tenant: "t2") }
+      end
+      scoped.table_name = name
+
+      each_search do |label, search, ids|
+        expect(search.call(doc.where(tenant: "t2")).ids).to eq(%w[a c d]), label
+        expect(search.call(doc.all, limit: 1).where(tenant: "t1").ids).to eq(%w[b])
+        ored = doc.where(Arel.sql("id = ? OR id = ?", "c", "d"))
+        expect(search.call(ored).ids).to eq(%w[c d])
+        expect(search.call(doc.where(tenant: "t2")).where(Arel.sql("id = ? OR id = ?", "b", "c")).ids).to eq(%w[c])
+        expect(search.call(doc.none).to_a).to eq([])
+        expect(search.call(doc.none).count).to eq(0)
+        expect(search.call(scoped).ids).to eq(%w[a c d])
+        expect(scoped.unscoped { search.call(scoped) }.ids).to eq(ids)
+        expect(search.call(doc.all).merge(doc.where(tenant: "t1")).ids.first).to eq("b")
+        expect(search.call(doc.where(tenant: "t1")).or(search.call(doc.where(tenant: "t2"))).ids).to eq(ids)
+      end
+    end
+
+    it "counts, tests and reads the rows it returns" do
+      each_search do |label, search, ids|
+        relation = -> { search.call(doc.all, limit: 3) }
+        top = ids.first(3)
+
+        expect([relation.call.count, relation.call.size, relation.call.count("*")]).to eq([3, 3, 3]), label
+        expect([relation.call.count(:body), relation.call.count(:mark), relation.call.calculate(:count, :id)]).to eq([3, 0, 3])
+        expect(relation.call.ids).to eq(top)
+        expect(relation.call.pluck(:id)).to eq(top)
+        expect([relation.call.first.id, relation.call.second.id, relation.call.last.id]).to eq(top)
+        expect([relation.call.exists?, relation.call.any?, relation.call.exists?("b"), relation.call.exists?("z")])
+          .to eq([true, true, true, false])
+        expect(search.call(doc.all).limit(2).ids).to eq(ids.first(2))
+        expect(search.call(doc.all).order(:id).ids).to eq(ids)
+        expect(search.call(doc.all).sum { |record| record.tenant.size }).to eq(ids.size * 2)
+      end
+    end
+
+    it "raises for a call that would read or write other rows" do
+      each_search do |_, search|
+        relation = search.call(doc.all, limit: 2)
+
+        {
+          /compute sum/ => -> { relation.sum(:title) },
+          /compute maximum/ => -> { relation.maximum(:id) },
+          /compute minimum/ => -> { relation.minimum(:id) },
+          /compute average/ => -> { relation.average(:title) },
+          /pluck distinct/ => -> { relation.distinct.pluck(:tenant) },
+          /cannot group/ => -> { relation.group(:tenant) },
+          /change its order/ => -> { relation.unscope(:order) },
+          /order or run in batches/ => -> { relation.except(:order) },
+          /in batches/ => -> { relation.find_each { nil } },
+          /offset/ => -> { relation.offset(1) },
+          /order of the scope/ => -> { search.call(doc.order(:id)) }
+        }.each { |message, call| expect(&call).to raise_error(ArgumentError, message) }
+        expect { relation.merge(doc.group(:tenant)) }.to raise_error(ArgumentError, /cannot group/)
+        expect { relation.merge(doc.reorder(:id)) }.to raise_error(ArgumentError, /change its order/)
+        expect { relation.reverse_order.load }.to raise_error(ActiveRecord::IrreversibleOrderError)
+        expect { relation.or(doc.where(id: "e")) }.to raise_error(ArgumentError, /compatible/)
+        expect(relation.unscope(where: :tenant).ids.size).to eq(2)
+      end
+    end
+
+    it "distinct keeps the records of nearest_vector, and NodeDB refuses it for fts_search" do
+      expect(doc.nearest_vector(query, limit: 3).distinct.map(&:id)).to eq(%w[a b c])
+      expect { doc.fts_search("solar").distinct.to_a }.to raise_error(ActiveRecord::StatementInvalid, /DISTINCT/)
+    end
+
+    it "preloads the associations of the records" do
+      each_search do |_, search|
+        hits = search.call(doc.all).includes(:kids).to_a
+
+        expect(hits.first(3).map { |hit| [hit.id, hit.kids.size] }).to eq([["a", 0], ["b", 3], ["c", 1]])
+      end
+    end
+
+    it "nearest_vector keeps the ids of its records through a join" do
+      relation = -> { doc.nearest_vector(query, limit: 3) }
+      loaded = ->(scope) { scope.map { |hit| [hit.id, hit.kids.size] } }
+
+      expect(loaded.call(relation.call.eager_load(:kids))).to eq([["a", 0], ["b", 3], ["c", 1]])
+      expect(loaded.call(relation.call.includes(:kids).references(:kids))).to eq([["a", 0], ["b", 3], ["c", 1]])
+      expect(relation.call.eager_load(:kids).ids).to eq(%w[a b c])
+      expect(relation.call.eager_load(:kids).count).to eq(3)
+      expect(doc.nearest_vector(query, limit: 1).joins(:kids).map(&:id)).to eq(%w[b])
+    end
+
+    it "fts_search raises for a join, as NodeDB does" do
+      relation = doc.fts_search("solar")
+
+      [relation.joins(:kids), relation.eager_load(:kids), relation.includes(:kids).references(:kids)].each do |joined|
+        expect { joined.to_a }.to raise_error(ActiveRecord::StatementInvalid, /no per-row value/)
+      end
+    end
+
+    it "updates, deletes and destroys only the records it returns" do
+      each_search do |label, search|
+        left = -> { rows.map(&:first) - doc.ids }
+
+        seed
+        expect(search.call(doc.all).limit(2).update_all(mark: "x")).to eq(2), label
+        expect(doc.where(mark: "x").ids).to match_array(%w[a b])
+        expect(search.call(doc.where(tenant: "t2"), limit: 2).delete_all).to eq(2)
+        expect(left.call).to match_array(%w[a c])
+        seed
+        expect(search.call(doc.all, limit: 2).destroy_all.map(&:id)).to eq(%w[a b])
+        expect(left.call).to match_array(%w[a b])
+      end
+      seed
+      expect(doc.nearest_vector(query, limit: 2).eager_load(:kids).delete_all).to eq(2)
+      expect(doc.ids).to match_array(%w[c d e n])
+    end
+
+    it "gives its rows as a subquery of one column" do
+      each_search do |_, search|
+        expect(doc.where(id: search.call(doc.all, limit: 2).reselect(:id)).ids).to match_array(%w[a b])
+        expect { doc.where(id: search.call(doc.all).select(:id)).to_a }
+          .to raise_error(ActiveRecord::StatementInvalid, /1 column/)
+      end
+    end
+
+    it "keeps the select of the scope and adds the value" do
+      each_search do |_, search, _, _, _, reader|
+        record = search.call(doc.select(:body)).first
+
+        expect(record.attributes.keys).to contain_exactly("id", "body", "nodedb_search_#{reader.to_s.split("_").last}")
+          .or contain_exactly("body", "nodedb_search_#{reader.to_s.split("_").last}")
+        expect(record.public_send(reader)).to be_a(Float)
+      end
+    end
+
+    it "a subclass finds only its own rows" do
+      stub_const("RankedNews", Class.new(doc))
+      conn.execute("UPDATE #{name} SET kind = 'RankedNews' WHERE id = 'c'")
+
+      each_search do |_, search|
+        expect(search.call(RankedNews).map(&:id)).to eq(%w[c])
+      end
+    end
+
+    it "reads each value only from its own search" do
+      text = doc.fts_search("solar").first
+      near = doc.nearest_vector(query, limit: 1).first
+
+      expect { text.search_distance }.to raise_error(ActiveModel::MissingAttributeError, /no search distance/)
+      expect { near.search_score }.to raise_error(ActiveModel::MissingAttributeError, /no search score/)
+      expect { doc.new.search_distance }.to raise_error(ActiveModel::MissingAttributeError)
+    end
+
+    it "leaves a search_distance column of the model alone" do
+      conn.execute("ALTER TABLE #{name} ADD COLUMN search_distance TEXT")
+      doc.reset_column_information
+      conn.execute("UPDATE #{name} SET search_distance = 'mine' WHERE id = 'a'")
+
+      hit = doc.nearest_vector(query, limit: 1).first
+      expect([hit.search_distance, hit[:nodedb_search_distance].to_f]).to eq(["mine", 0.0])
+    end
+
+    it "fts_search searches the first column, or the column: it gets" do
+      expect(doc.fts_search("solar").ids).to eq(%w[a b c d])
+      expect(doc.fts_search("solar", column: :title).ids).to eq(%w[e])
+      expect(doc.fts_search("solar", column: "title").first.search_score).to be > 0
+      [:tenant, :"", "", "body title", 5].each do |column|
+        expect { doc.fts_search("solar", column: column) }.to raise_error(ArgumentError, /not declared with fts_column/)
+      end
+    end
+
+    it "fts_search fuzzy: true scores a misspelled term above 0" do
+      expect(doc.fts_search("solr").to_a).to eq([])
+      hits = doc.fts_search("solr", fuzzy: true).to_a
+
+      expect(hits.map(&:id)).to eq(%w[a b c d])
+      expect(hits.map(&:search_score)).to all(be > 0)
+      expect(doc.fts_search("").to_a).to eq([])
+    end
+
+    it "fts_search on a schemaless collection selects the declared attributes" do
+      other = "#{name}_f"
+      conn.create_collection(other)
+      conn.create_fulltext_index("#{other}_body", on: other, column: :body)
+      conn.execute("INSERT INTO #{other} (id, body, extra) VALUES ('a', 'solar', 'x')")
+      model = Class.new(ActiveRecord::Base) do
+        self.table_name = other
+        def self.name = "SchemalessFts"
+        include NodeDB::FullTextSearch
+
+        fts_column :body
+        attribute :body, :string
+      end
+
+      hit = model.fts_search("solar").first
+      expect(hit.attributes.keys).to contain_exactly("id", "body", "nodedb_search_score")
+      expect([hit.id, hit.body]).to eq(%w[a solar])
+    ensure
+      conn.drop_collection(other, if_exists: true)
+    end
+
+    it "nearest_vector takes a declared column, a vector and a positive limit:" do
+      expect(doc.nearest_vector(:embedding, query, limit: 1).ids).to eq(%w[a])
+      expect(doc.nearest_vector("embedding", query, limit: 1).ids).to eq(%w[a])
+      [:body, :"", "", 5].each do |column|
+        expect { doc.nearest_vector(column, query, limit: 1) }.to raise_error(ArgumentError, /not declared with vector_column/)
+      end
+      [nil, [], ["x"], [Float::NAN, 0, 0], [1, nil, 0], :embedding].each do |bad|
+        expect { doc.nearest_vector(bad, limit: 1) }.to raise_error(ArgumentError, /embedding/), bad.inspect
+      end
+      [nil, "1", 0, -1, 1.5].each do |limit|
+        expect { doc.nearest_vector(query, limit: limit) }.to raise_error(ArgumentError, /limit:/)
+      end
+      expect { doc.nearest_vector([1, 0], limit: 1).to_a }.to raise_error(ActiveRecord::StatementInvalid, /dimension/)
+
+      two = Class.new(doc) { vector_column :other, dim: 3 }
+      expect { two.nearest_vector(query, limit: 1) }.to raise_error(ArgumentError, /column is required.*2 columns/)
+    end
+
+    it "nearest_vector uses the metric of the index, and L2 squared without one" do
+      other = "#{name}_s"
+      conn.create_collection(other)
+      conn.execute("INSERT INTO #{other} (id, embedding) VALUES ('c', ARRAY[0.0, 0.5, 0.0]), ('b', ARRAY[1.0, 1.0, 0.0]), ('a', ARRAY[2.0, 0.0, 0.0])")
+      conn.execute("INSERT INTO #{other} (id) VALUES ('n')")
+      model = Class.new(ActiveRecord::Base) do
+        self.table_name = other
+        def self.name = "SchemalessNearest"
+        include NodeDB::Vector
+
+        vector_column :embedding, dim: 3
+      end
+      hits = -> { model.nearest_vector(query, limit: 10).map { |hit| [hit.id, hit.search_distance&.round(4)] } }
+
+      plain = hits.call
+      expect(plain.first(2)).to contain_exactly(["a", 1.0], ["b", 1.0])
+      expect(plain.drop(2)).to eq([["c", 1.25], ["n", nil]])
+      conn.create_vector_index("#{other}_v", on: other, column: :embedding, metric: :cosine, dim: 3)
+      expect(hits.call).to eq([["a", 0.0], ["b", 0.2929], ["c", 1.0]])
+
+      conn.create_vector_index("#{name}_v", on: name, column: :embedding, metric: :cosine, dim: 3)
+      strict = doc.nearest_vector(query, limit: 10).map { |hit| [hit.id, hit.search_distance.round(4)] }
+      expect(strict.map(&:first)).to eq(%w[a b c d e])
+      expect(strict.map(&:last)).to eq([0.0, 0.0061, 0.2929, 0.9005, 1.0])
+    ensure
+      conn.drop_collection(other, if_exists: true)
+    end
+  end
+
+  context "over pgwire" do
+    include_examples "ranked relations"
+  end
+
+  context "over native" do
+    include_context "native transport"
+    include_examples "ranked relations"
+  end
+end

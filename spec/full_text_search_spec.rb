@@ -44,8 +44,8 @@ RSpec.describe NodeDB::FullTextSearch, :integration do
     expect(hits.map { |h| h["id"] }).to eq(["p1"])
   end
 
-  it "returns an empty array when nothing matches" do
-    expect(TestPost.fts_search("nonexistent zzzzz", limit: 10)).to eq([])
+  it "returns an empty relation when nothing matches" do
+    expect(TestPost.fts_search("nonexistent zzzzz", limit: 10).to_a).to eq([])
   end
 
   it "keeps the columns of sibling classes apart" do
@@ -67,8 +67,8 @@ RSpec.describe NodeDB::FullTextSearch, :integration do
       end
     end
 
-    expect([by_title, by_body].map { |m| m.fts_search("neural") }).to eq([[{"id" => "p1"}], []])
-    expect([by_title, by_body].map { |m| m.fts_search("gardening") }).to eq([[], [{"id" => "p1"}]])
+    expect([by_title, by_body].map { |m| m.fts_search("neural").ids }).to eq([["p1"], []])
+    expect([by_title, by_body].map { |m| m.fts_search("gardening").ids }).to eq([[], ["p1"]])
     expect(parent._fts_columns).to eq({})
   ensure
     conn.drop_collection(other, if_exists: true)
@@ -128,6 +128,8 @@ RSpec.describe "fts_search input checks", :integration do
       self.table_name = "test_posts_input"
       def self.name = "TestPostInput"
       include NodeDB::FullTextSearch
+
+      fts_column :body
     end
   end
 
@@ -145,9 +147,9 @@ RSpec.describe "fts_search input checks", :integration do
 
       after(:all) { NodedbHelper.connect! if NODEDB_AVAILABLE }
 
-      it "rejects a column that is not a plain name" do
+      it "rejects a column that is not declared" do
         ["body title", "a-b"].each do |column|
-          expect { model.fts_search("neural", column: column) }.to raise_error(ArgumentError, /plain column name/)
+          expect { model.fts_search("neural", column: column) }.to raise_error(ArgumentError, /not declared with fts_column/)
         end
       end
 

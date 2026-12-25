@@ -12,6 +12,8 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ### Added
 
+- `nearest_vector(column = nil, embedding, limit:)` returns a relation of
+  records, nearest first, with `search_distance`.
 - `graph_path(from:, to:, type:, max_depth:)` returns the node ids of the
   shortest path, or `[]` when no path fits inside `max_depth:`. A `weight` other
   than 1.0 on a crossed edge makes it a weighted search.
@@ -28,7 +30,32 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ### Changed
 
-- **Breaking**: `search_vector` and `fts_search` accept only a plain column name.
+- **Breaking**: `fts_search` returns a relation of records, best match first,
+  with `search_score`. Before, it returned `[{"id" => "a"}]` in no ranked order.
+
+  ```ruby
+  # Before
+  ids = Post.fts_search("solar").map { |row| row["id"] }
+  posts = Post.where(id: ids)
+
+  # After
+  posts = Post.fts_search("solar")
+  ids = posts.ids
+  ```
+
+  `row["id"]` still reads the id of a record. A relation is lazy, so an error
+  from NodeDB raises when it loads. A `select` of the scope is kept.
+- **Breaking**: `fts_search` raises `ArgumentError` for a scope with an order.
+  Before, it kept the order.
+- **Breaking**: the `column:` of `fts_search` must be declared with
+  `fts_column`, and its letter case is exact. Without `column:`, the first
+  declared column is searched.
+- **Breaking**: on the relation of `nearest_sparse` and `hybrid_search`, `sum`,
+  `average`, `minimum`, `maximum`, `group`, `distinct.pluck`, `unscope(:order)`
+  and `except(:order)` raise `ArgumentError`. Before, they could read or write
+  rows outside the ranking, or return duplicates. `fts_search` and
+  `nearest_vector` do the same.
+- **Breaking**: `search_vector` accepts only a plain column name.
 - **Breaking**: `limit:` of `search_vector` and `fts_search` must be a positive
   Integer. A String such as `"10"`, `nil` or `0` raises `ArgumentError`.
   Convert a request parameter with `Integer()` first.
@@ -64,6 +91,8 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ### Fixed
 
+- `count(:column)` on the relation of `nearest_sparse` and `hybrid_search`
+  counts the rows of the relation.
 - A model on a collection with upper-case letters in its name loads its columns
   and primary key, so it reads and writes records. Before, the load raised, or
   read the columns of a lower-case collection of the same name.

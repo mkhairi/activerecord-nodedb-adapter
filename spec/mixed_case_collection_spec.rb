@@ -19,12 +19,14 @@ RSpec.describe "concerns on a collection with upper-case letters in its name", :
     end
   end
 
-  it "search_vector finds it, with and without a filter" do
+  it "search_vector and nearest_vector find it" do
     conn.execute("CREATE COLLECTION #{quoted}")
     conn.execute("INSERT INTO #{quoted} (id, embedding) VALUES ('a', ARRAY[1.0, 0.0]), ('b', ARRAY[0.0, 1.0])")
     conn.execute("CREATE VECTOR INDEX idx_#{name.downcase} ON #{quoted} (embedding) METRIC l2 DIM 2")
     articles = model(NodeDB::Vector)
 
+    articles.vector_column :embedding, dim: 2
+    expect(articles.nearest_vector([1.0, 0.0], limit: 2).map(&:id)).to eq(%w[a b])
     expect(articles.search_vector(:embedding, [1.0, 0.0], limit: 2).map { |r| r["id"] }).to eq(%w[a b])
     expect(articles.search_vector(:embedding, [1.0, 0.0], limit: 2, filter: "id <> 'a'").map { |r| r["id"] }).to eq(%w[b])
   end
@@ -34,7 +36,8 @@ RSpec.describe "concerns on a collection with upper-case letters in its name", :
     conn.execute("CREATE FULLTEXT INDEX idx_#{name.downcase} ON #{quoted} (body)")
     conn.execute("INSERT INTO #{quoted} (id, body) VALUES ('a', 'machine learning'), ('b', 'gardening')")
 
-    expect(model(NodeDB::FullTextSearch).fts_search("machine", column: :body)).to eq([{"id" => "a"}])
+    posts = model(NodeDB::FullTextSearch).tap { |m| m.fts_column :body }
+    expect(posts.fts_search("machine").map(&:id)).to eq(["a"])
   end
 
   it "the kv helpers find it" do

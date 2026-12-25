@@ -37,9 +37,9 @@ RSpec.describe "Model concerns and the connection lease", :integration do
       t.text :body
     end
     conn.execute("INSERT INTO #{name} (id, body) VALUES ('p1', 'neural networks'), ('p2', 'gardening')")
-    posts = model(NodeDB::FullTextSearch)
+    posts = model(NodeDB::FullTextSearch).tap { |m| m.fts_column :body }
 
-    expect(without_lease { posts.fts_search("neural", column: :body) }).to eq([{"id" => "p1"}])
+    expect(without_lease { posts.fts_search("neural").map(&:id) }).to eq(["p1"])
   end
 
   it "Vector releases the connection" do
@@ -48,6 +48,8 @@ RSpec.describe "Model concerns and the connection lease", :integration do
     conn.execute("INSERT INTO #{name} (id, embedding) VALUES ('a1', ARRAY[0.1, 0.2, 0.3])")
     articles = model(NodeDB::Vector)
 
+    articles.vector_column :embedding, dim: 3
+    expect(without_lease { articles.nearest_vector([0.1, 0.2, 0.3], limit: 1).map(&:id) }).to eq(["a1"])
     hits = without_lease { articles.search_vector(:embedding, [0.1, 0.2, 0.3], limit: 1) }
     expect(hits).to match([{"id" => "a1", "surrogate" => a_kind_of(Integer), "distance" => be_within(0.01).of(0.0)}])
   end

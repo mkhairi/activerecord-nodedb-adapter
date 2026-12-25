@@ -50,6 +50,46 @@ The vector engine accepts only an array. The adapter writes the value
 as an `ARRAY[...]` literal, or binds it as a `float8[]` parameter. Every
 `INSERT` on a vector-engine collection must set the vector field.
 
+## Nearest records
+
+```ruby
+hits = Article.where(tenant_id: 1).nearest_vector(query_embedding, limit: 10)
+hits.map { |article| [article.id, article.title, article.search_distance] }
+
+Article.nearest_vector(:embedding, query_embedding, limit: 10)
+```
+
+`nearest_vector(column = nil, embedding, limit:)` returns a relation of records,
+nearest first. `column` is optional when the model declares one `vector_column`.
+Its letter case is exact. A bad argument raises `ArgumentError`. An embedding of
+the wrong dimension raises `ActiveRecord::StatementInvalid` when the relation
+loads.
+
+`search_distance` is a Float:
+
+| Collection | Distance | A row without a vector |
+|---|---|---|
+| With a vector index | The `metric` of the index | Not in the result |
+| `document_strict` without an index | Squared L2 | Not in the result |
+| Schemaless without an index | Squared L2 | Last, with a `nil` `search_distance` |
+
+An empty relation means that no row in the scope has a vector to compare.
+
+A model with its own `search_distance` attribute keeps it, and the distance is
+then in `article[:nodedb_search_distance]`. A schemaless collection reports only
+`id`, so the search selects the attributes that the model declares.
+
+The search applies the scope it is called on. A scope with an order, a limit, an
+offset, a join, a group, `having`, `distinct`, a custom `from`, a lock, a CTE, or
+`includes` with references raises `ArgumentError`. A `select` in the scope is
+kept. The rules for later calls are the same as for
+[`nearest_sparse`](sparse_vector.md#scopes-and-later-calls).
+
+A join after the search raises `ActiveRecord::StatementInvalid` when the joined
+table has a column of the same name as the vector column.
+A join on a `has_many` association repeats a record for each joined row, and
+`limit:` counts those rows.
+
 ## Nearest-neighbour search
 
 ```ruby
@@ -66,8 +106,8 @@ schemaless collection, NodeDB's `SEARCH ... USING VECTOR()` result also
 carries the document's other fields. The hashes leave them out. Look up
 content with a follow-up query when needed.
 
-`search_vector` and `fts_search` accept only a plain column name.
-`limit:` must be a positive Integer.
+`search_vector` accepts only a plain column name. `limit:` must be a positive
+Integer.
 
 ### Scopes
 

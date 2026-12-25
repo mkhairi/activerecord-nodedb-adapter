@@ -73,12 +73,26 @@ lock, a CTE, or `includes` with references raises `ArgumentError`.
 
 - **`where` after the search** filters before the ranking. It cannot return
   rows outside the scope.
-- **`count`, `size`, `exists?`, `first`, `second`, `take`, `pick`, `pluck`,
-  `ids`** agree with the records of the relation.
-- **`offset`, `reorder`, `find_each` and `in_batches`** raise. NodeDB ranks only
-  `limit:` rows, so a later page is short. Use a larger `limit:`.
-- **`sum` and the other aggregates** do not read the ranked rows. Use
-  `hits.sum { ... }`.
+- **`count`, `size`, `exists?`, `any?`, `first`, `second`, `last`, `take`,
+  `pick`, `pluck`, `ids`** agree with the records of the relation.
+- **`limit`** after the search lowers the number of rows.
+- **`update_all`, `delete_all` and `destroy_all`** write only to the rows of the
+  relation.
+- **`order`** after the search sorts ties only.
+- **`offset`, `reorder`, `unscope(:order)`, `except(:order)`, `find_each` and
+  `in_batches`** raise `ArgumentError`. NodeDB ranks only `limit:` rows, so a
+  later page is short. Use a larger `limit:`.
+- **`sum`, `average`, `minimum` and `maximum`** raise `ArgumentError`, because
+  they read rows outside the ranking. Use `hits.sum { ... }`.
+- **`group`** raises `ArgumentError`.
+- **`distinct.pluck`** raises `ArgumentError`, because NodeDB returns
+  duplicates. Use `hits.pluck(...).uniq`.
+- **`reverse_order`** raises `ActiveRecord::IrreversibleOrderError`.
+- **`async_count`** raises.
+- **`or`** joins two searches that differ only in their conditions. With a plain
+  relation it raises `ArgumentError`.
+- **`unscope(:select)`** drops the score, and the records can carry extra fields
+  from the server.
 - **The relation as a subquery** needs one column. `Doc.where(id: hits)`
   raises `ActiveRecord::StatementInvalid`. `Doc.where(id: hits.reselect(:id))`
   gives the rows of `hits`, without their order, and so does `delete_all` on it.

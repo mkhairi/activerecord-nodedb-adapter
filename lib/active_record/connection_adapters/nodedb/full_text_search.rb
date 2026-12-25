@@ -1,3 +1,5 @@
+require_relative "search_score"
+
 module NodeDB
   # Include in a model backed by a NodeDB FTS-enabled collection.
   #
@@ -9,16 +11,13 @@ module NodeDB
   #   Post.fts_search("machine learning", limit: 20)
   #   Post.fts_search("nural networks", fuzzy: true)
   #
-  # Returns an Array of Hashes with key "id". NodeDB's text_match()
-  # predicate filters rows server-side, so the previous bm25-score
-  # null-drop workaround is gone. Look up the
-  # full record via Model.where("id = ?", id).first if you need the body.
-  #
-  # The search applies the scope it is called on, and keeps its order:
+  # Returns a relation of records, best match first. `search_score` is the BM25
+  # score. The search applies the scope it is called on:
   #
   #   Post.where(tenant_id: 1).fts_search("machine learning")
   module FullTextSearch
     extend ActiveSupport::Concern
+    include SearchScore
 
     included do
       class_attribute :_fts_columns, default: {}
@@ -29,21 +28,18 @@ module NodeDB
         self._fts_columns = _fts_columns.merge(name.to_sym => {language: language})
       end
 
-      def fts_search(query, column: _fts_columns.keys.first, limit: 20, fuzzy: false)
-        relation = NodeDB::RowScope.check(all, :fts_search, limit_argument: true)
-        # The column goes into the SQL without quotes.
-        unless /\A[A-Za-z_]\w*\z/.match?(column.to_s)
-          raise ArgumentError, "column: must be a plain column name, got #{column.inspect}"
-        end
+      # `column:` defaults to the first declared column. `fuzzy: true` also
+      # matches a misspelled term.
+      def fts_search(query, column: nil, limit: 20, fuzzy: false)
+        relation = NodeDB::RowScope.check_ranked(all, "fts_search")
+        column = _fts_columns.keys.first if column.nil?
+        column = NodeDB::SearchScore.column!(column, _fts_columns.keys, "fts_column", "column:")
         limit = NodeDB::SearchScore.limit!(limit)
-        quoted_q = with_connection { |conn| conn.quote(query) }
-        fuzzy_opts = fuzzy ? ", fuzzy => true" : ""
-
-        # text_match() filters server-side, so just project the id.
-        hits = relation.where(Arel.sql("text_match(#{column}, #{quoted_q}#{fuzzy_opts})"))
-          .limit(limit)
-
-        NodeDB::RowScope.select_all(hits, "id").map { |row| {"id" => row["id"]} }
+        # Both functions need the option. Without it, a fuzzy match scores 0.
+        args = with_connection do |conn|
+          "#{conn.quote_column_name(column)}, #{conn.quote(query)}#{", fuzzy => true" if fuzzy}"
+        end
+        NodeDB::SearchScore.rank(relation.where(Arel.sql("text_match(#{args})")), "bm25_score(#{args})", limit: limit)
       end
     end
   end

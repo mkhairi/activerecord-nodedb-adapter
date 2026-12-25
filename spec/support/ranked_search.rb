@@ -198,6 +198,18 @@ RSpec.shared_examples "a ranked search" do
     end
   end
 
+  it "raises for an aggregate, a group, unscope(:order) and a distinct pluck" do
+    relation = search(doc.all, limit: 2)
+
+    expect { relation.maximum(:id) }.to raise_error(ArgumentError, /compute maximum/)
+    expect { relation.sum(:tenant) }.to raise_error(ArgumentError, /compute sum/)
+    expect { relation.group(:tenant) }.to raise_error(ArgumentError, /cannot group/)
+    expect { relation.unscope(:order) }.to raise_error(ArgumentError, /order/)
+    expect { relation.except(:order) }.to raise_error(ArgumentError, /order/)
+    expect { relation.distinct.pluck(:tenant) }.to raise_error(ArgumentError, /pluck distinct/)
+    expect(relation.count(:body)).to eq(2)
+  end
+
   it "raises for a later offset, a new order and batches" do
     expect { search(doc.all).offset(1) }.to raise_error(ArgumentError, /offset/)
     expect { search(doc.all).reorder(:id) }.to raise_error(ArgumentError, /order/)
