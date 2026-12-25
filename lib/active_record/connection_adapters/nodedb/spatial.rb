@@ -10,14 +10,32 @@ module NodeDB
   module Spatial
     extend ActiveSupport::Concern
 
-    # Without a column, Rails puts the select list and its alias inside
-    # COUNT, which NodeDB rejects. `count(:all)` leaves the list out. A
-    # `reselect` removes the distance, and then Rails counts as usual.
-    module CountRows # :nodoc:
+    # What changes on a relation that `order_by_distance` returns. A `reselect`
+    # removes the distance, and then Rails does its usual work.
+    module DistanceRelation # :nodoc:
+      # Without a column, Rails puts the select list and its alias inside
+      # COUNT, which NodeDB rejects. `count(:all)` leaves the list out.
       def count(column_name = nil)
-        return super if block_given? || column_name || eager_loading? || select_values.none? { |v| v.to_s.start_with?("*, ST_Distance(") }
+        return super if block_given? || column_name || eager_loading? || !distance_selected?
 
         super(:all)
+      end
+
+      private
+
+      def distance_selected?
+        select_values.any? { |v| v.to_s.start_with?("*, ST_Distance(") }
+      end
+
+      # The `*` also selects the columns of a joined table, and a joined `id`
+      # replaces the id of the record. NodeDB cannot take `"table".*` here.
+      def exec_main_query(async: false)
+        if distance_selected? && (eager_loading? || joins_values.any? || left_outer_joins_values.any?)
+          raise ArgumentError, "order_by_distance cannot load records with a join or eager_load, " \
+            "because a joined column replaces the column of the same name. Use preload"
+        end
+
+        super
       end
     end
 
@@ -42,7 +60,7 @@ module NodeDB
         # ORDER BY repeats the expression, because `pluck` and `count`
         # replace the select list.
         distance = Arel.sql(expr.delete_suffix(" AS #{as}"))
-        select("*, #{expr}").order(distance.asc).extending(CountRows)
+        select("*, #{expr}").order(distance.asc).extending(DistanceRelation)
       end
 
       def within_bbox(min_lon:, min_lat:, max_lon:, max_lat:, column: :geom)

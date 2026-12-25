@@ -49,6 +49,10 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ### Fixed
 
+- **Breaking**: loading records from an `order_by_distance` relation with
+  `joins`, `left_joins` or `eager_load` raises `ArgumentError`. Before, a
+  joined `id` replaced the id of each record, so a write on it went to another
+  row. A join with no column in common raises too. Use `preload`.
 - `count`, `ids` and `pluck` work on an `order_by_distance` relation. Before,
   they raised. The order now repeats the distance expression. `count` includes
   rows with no geometry. `update_all` and `delete_all` work too, so a call

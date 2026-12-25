@@ -144,6 +144,76 @@ RSpec.describe NodeDB::Spatial, :integration do
         end
       end
 
+      describe "order_by_distance with another table" do
+        let(:places) { "#{name}_p" }
+        let(:owners) { "#{name}_o" }
+        let(:place) do
+          stub_const("TestOwner", Class.new(ActiveRecord::Base))
+          TestOwner.table_name = owners
+          tname = places
+          Class.new(ActiveRecord::Base) do
+            self.table_name = tname
+            def self.name = "TestOwnedPlace"
+            include NodeDB::Spatial
+
+            belongs_to :owner, class_name: "TestOwner"
+          end
+        end
+        let(:ordered) { place.order_by_distance(lat: 1.5, lon: 3.1) }
+
+        before do
+          conn.execute("CREATE COLLECTION #{places} (id TEXT PRIMARY KEY, geom GEOMETRY, owner_id TEXT) WITH (engine='spatial')")
+          conn.execute("CREATE COLLECTION #{owners} (id TEXT PRIMARY KEY, title TEXT) WITH (engine='document_strict')")
+          conn.execute("INSERT INTO #{owners} (id, title) VALUES ('o1', 'first')")
+          conn.execute("INSERT INTO #{places} (id, geom, owner_id) VALUES ('near', ST_MakePoint(3.1, 1.5), 'o1')")
+          conn.execute("INSERT INTO #{places} (id, geom, owner_id) VALUES ('far', ST_MakePoint(5.0, 5.0), 'o1')")
+        end
+
+        after do
+          conn.drop_collection(places, if_exists: true)
+          conn.drop_collection(owners, if_exists: true)
+        end
+
+        def rows = conn.select_rows("SELECT id, owner_id FROM #{places}").sort
+
+        # The joined `id` replaced the id of the place, so a write on such a
+        # record went to another row.
+        it "raises instead of loading records with the ids of the joined table" do
+          [
+            ordered.eager_load(:owner),
+            ordered.includes(:owner).references(:owner),
+            ordered.joins(:owner),
+            ordered.left_joins(:owner),
+            ordered.where.associated(:owner)
+          ].each do |relation|
+            expect { relation.to_a }.to raise_error(ArgumentError, /preload/)
+            expect { relation.first }.to raise_error(ArgumentError, /preload/)
+            expect { relation.destroy_all }.to raise_error(ArgumentError, /preload/)
+          end
+          expect(rows).to eq([["far", "o1"], ["near", "o1"]])
+        end
+
+        it "reads the ids of the model through a join" do
+          [ordered.eager_load(:owner), ordered.joins(:owner), ordered.left_joins(:owner)].each do |relation|
+            expect(relation.ids).to eq(%w[near far])
+            expect(relation.count).to eq(2)
+            expect(relation.exists?).to be(true)
+          end
+          expect(ordered.joins(:owner).reselect(:id).map(&:id)).to eq(%w[near far])
+        end
+
+        it "preloads the owner, and a write changes only that record" do
+          records = ordered.preload(:owner).to_a
+          expect(records.map(&:id)).to eq(%w[near far])
+          expect(records.map { |r| r.owner.title }).to eq(%w[first first])
+          expect(records.map { |r| r["distance"].to_f }).to match([0.0, be > 0])
+          expect(ordered.includes(:owner).map(&:id)).to eq(%w[near far])
+
+          records.first.update!(owner_id: "o2")
+          expect(rows).to eq([["far", "o1"], ["near", "o2"]])
+        end
+      end
+
       # Rails puts the order, the limit and the offset into a subquery of
       # update_all and delete_all.
       %w[spatial document_strict].each do |engine|

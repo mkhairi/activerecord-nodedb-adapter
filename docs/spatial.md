@@ -108,6 +108,18 @@ Place.within_distance(lat: 40.75, lon: -73.98, meters: 1000)
 
 A `group` on an `order_by_distance` relation raises.
 
+With `joins`, `left_joins` or `eager_load`, `ids`, `count`, `exists?` and the
+two writes work, but loading records raises `ArgumentError`. The `*` in the
+select list takes the joined columns too, and a joined `id` replaces the id of
+the record. Use `preload`, or `includes` without `references`:
+
+```ruby
+Place.order_by_distance(lat: 40.75, lon: -73.98).preload(:owner)
+```
+
+The distance expression names the geometry column without its table. When the
+joined table has a column of the same name, `ids` and `pluck` raise.
+
 `within_bbox`:
 
 - A point on the edge of the box matches. A NULL geometry never matches.
