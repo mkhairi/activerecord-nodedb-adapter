@@ -122,7 +122,7 @@ module ActiveRecord
       # True when DESCRIBE reports schemaless document storage, false for
       # every other engine. A DESCRIBE error raises.
       def schemaless_collection?(table_name)
-        query(NodeDB::SQL::Collection.describe(table_name), "SCHEMA").any? do |row|
+        query(describe_sql(table_name), "SCHEMA").any? do |row|
           row[0].to_s == "__storage" && row[1].to_s == "document_schemaless"
         end
       end
@@ -379,11 +379,12 @@ module ActiveRecord
       # DESCRIBE instead (cheap; errors when the collection is absent).
       def data_source_exists?(name)
         return super unless native_transport?
+        return false if name.blank?
 
         # A missing name is an error, which aborts an open transaction. A nested
         # transaction limits it to this query. Rails sends a savepoint, or
         # ROLLBACK AND CHAIN when the transaction has no statement yet.
-        describe = proc { query(NodeDB::SQL::Collection.describe(name.to_s), "SCHEMA") }
+        describe = proc { query(describe_sql(name), "SCHEMA") }
         transaction_open? ? transaction(requires_new: true, &describe) : describe.call
         true
       rescue ActiveRecord::NoDatabaseError
@@ -409,7 +410,7 @@ module ActiveRecord
       alias_method :data_sources, :tables
 
       def primary_keys(table_name)
-        rows = query(NodeDB::SQL::Collection.describe(table_name.to_s), "SCHEMA")
+        rows = query(describe_sql(table_name), "SCHEMA")
         return ["id"] if rows.any? { |row| row[0].to_s == "id" }
 
         # A KV collection has no `id`. DESCRIBE flags its key column in the
@@ -482,6 +483,23 @@ module ActiveRecord
       end
 
       private
+
+      # NodeDB folds a bare name to lower case. A quoted name keeps its case.
+      def describe_sql(table_name)
+        NodeDB::SQL::Collection.describe(quote_table_name(table_name.to_s))
+      end
+
+      # Rails drops the quotes of the name in an INSERT, and describe_sql quotes
+      # it again. NodeDB folds a bare name and not a quoted one, so fold a name
+      # that the SQL wrote without quotes. The pattern is the one of Rails, so
+      # both read the same name.
+      def extract_table_ref_from_insert_sql(sql)
+        ref = super
+        return ref unless ref
+
+        written = sql[/into\s("[-A-Za-z0-9_."\[\]\s]+"|[A-Za-z0-9_."\[\]]+)\s*/im, 1]
+        written.include?('"') ? ref : ref.downcase
+      end
 
       # pg_constraint lists the unique indexes. A superuser also sees those of
       # other tenants, so match the table's oid. pg_class lists a same-named
@@ -606,7 +624,7 @@ module ActiveRecord
       # Maps to the 10-element array new_column_from_field expects:
       #   [column_name, type, default, notnull, oid, fmod, collation, comment, identity, attgenerated]
       def column_definitions(table_name)
-        result = query(NodeDB::SQL::Collection.describe(table_name), "SCHEMA")
+        result = query(describe_sql(table_name), "SCHEMA")
         rows = result.map do |row|
           {"field" => row[0].to_s, "type" => row[1].to_s, "nullable" => row[2].to_s}
         end
@@ -659,7 +677,7 @@ module ActiveRecord
 
       # DESCRIBE's `__storage` type, such as kv, columnar or document_strict.
       def collection_storage(table_name)
-        query(NodeDB::SQL::Collection.describe(table_name), "SCHEMA")
+        query(describe_sql(table_name), "SCHEMA")
           .find { |row| row[0].to_s == "__storage" }&.at(1)&.to_s
       end
 
