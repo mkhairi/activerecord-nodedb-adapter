@@ -441,6 +441,17 @@ end
 # WITH (engine='vector', vector_field='embedding', dim='384', metric='l2')
 ```
 
+NodeDB does not use `metric`, `m` and `ef_construction` when it builds the
+index of a vector-engine collection. Searches on this `l2` collection miss near
+rows as it grows. Create the index before the first row is stored:
+
+```ruby
+create_vector_index :idx_items_emb,
+  on: :items, column: :embedding, metric: :l2, dim: 384
+```
+
+See [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md#requires-user-awareness).
+
 NodeDB ignores a key that it does not know and raises no error, so check the
 spelling. On a timeseries collection it ignores `retention:` and
 `compression:` too. To expire rows, run `CREATE RETENTION POLICY`.
