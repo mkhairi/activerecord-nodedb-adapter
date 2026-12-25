@@ -1,9 +1,10 @@
 name: CI
 
-# Daemon-less CI: no NodeDB in Actions (no public daemon image), so
-# :integration examples skip and the suite exercises loading, DDL
-# serialization, generators, and unit surfaces. Live-daemon runs stay
-# a local pre-merge requirement.
+# `spec` checks that the suite also runs without a server: the
+# :integration examples skip there. `live` runs the suite against a
+# released NodeDB server, without the examples that need a newer
+# one. The gems support the latest server build, so a local run on that
+# build stays required before a merge.
 on:
   push:
     branches: [main]
@@ -29,3 +30,72 @@ jobs:
           bundler-cache: true
       - run: bundle exec standardrb
       - run: bundle exec rspec
+
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      # Raise the version and the hash together.
+      NODEDB_VERSION: "0.7.2"
+      NODEDB_SHA256: de0a586bf5b0c681009dc752eb6332475d83305b96893dc1956b7fd31ab5a44a
+      # The server reads these. It listens on loopback only.
+      NODEDB_HOST: 127.0.0.1
+      NODEDB_MEMORY_LIMIT: 8GiB
+      NODEDB_PORT_PGWIRE: "6432"
+      NODEDB_PORT_NATIVE: "6433"
+      NODEDB_PORT_HTTP: "6480"
+      NODEDB_PORT_SYNC: "9090"
+    steps:
+      - uses: actions/checkout@v4
+      # Gemfile points nodedb-ruby at the sibling path checkout.
+      # Pinned to the release the gemspec/lockfile targets — bump this
+      # tag when the nodedb-ruby dependency floor moves.
+      - name: Check out nodedb-ruby alongside
+        run: git clone --depth 1 --branch v0.1.0.alpha.23 https://github.com/mkhairi/nodedb-ruby ../nodedb-ruby
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.0"
+          bundler-cache: true
+      - name: Download NodeDB
+        run: |
+          mkdir "$RUNNER_TEMP/nodedb"
+          cd "$RUNNER_TEMP/nodedb"
+          curl -fsSL --retry 3 -o nodedb.tar.gz "https://github.com/NodeDB-Lab/nodedb/releases/download/v$NODEDB_VERSION/nodedb-$NODEDB_VERSION-linux-x64.tar.gz"
+          echo "$NODEDB_SHA256  nodedb.tar.gz" | sha256sum -c -
+          tar -xzf nodedb.tar.gz nodedb
+      - name: Start NodeDB
+        run: |
+          password="$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          echo "NODEDB_SUPERUSER_PASSWORD=$password" >> "$GITHUB_ENV"
+          cd "$RUNNER_TEMP/nodedb"
+          NODEDB_SUPERUSER_PASSWORD="$password" NODEDB_DATA_DIR="$PWD/data" nohup ./nodedb > server.log 2>&1 < /dev/null &
+          server=$!
+          deadline=$((SECONDS + 60))
+          until PGPASSWORD="$password" PGCONNECT_TIMEOUT=2 psql -h "$NODEDB_HOST" -p "$NODEDB_PORT_PGWIRE" -U nodedb -d default -Atc "SELECT 1" > /dev/null 2>&1; do
+            if ! kill -0 "$server" 2> /dev/null; then
+              echo "::error::NodeDB stopped before it answered on port $NODEDB_PORT_PGWIRE"
+              exit 1
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::NodeDB did not answer on port $NODEDB_PORT_PGWIRE in 60 seconds"
+              exit 1
+            fi
+            sleep 1
+          done
+      # The tag marks examples that need a server fix newer than this release.
+      - name: Run the live specs
+        run: |
+          export NODEDB_PASSWORD="$NODEDB_SUPERUSER_PASSWORD" NODEDB_NATIVE_PORT="$NODEDB_PORT_NATIVE"
+          export NODEDB_URL="postgres://nodedb:$NODEDB_SUPERUSER_PASSWORD@localhost:$NODEDB_PORT_PGWIRE/default"
+          bundle exec rspec --tag ~needs_unreleased_server --format documentation --format json --out "$RUNNER_TEMP/rspec.json"
+      # An unreachable server makes examples pending, and RSpec still exits 0.
+      - name: Fail on pending examples
+        run: |
+          jq -r '.summary_line, (.examples[] | select(.status == "pending") | "pending: " + .full_description)' "$RUNNER_TEMP/rspec.json"
+          jq -e '.summary.example_count > 0 and .summary.pending_count == 0' "$RUNNER_TEMP/rspec.json"
+      - name: Print the server log
+        if: failure()
+        run: cat "$RUNNER_TEMP/nodedb/server.log"
