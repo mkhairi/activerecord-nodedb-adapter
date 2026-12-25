@@ -24,7 +24,7 @@ module ActiveRecord
         # `execute_nodedb` runs any SQL, so it is irreversible as `execute` is.
         IRREVERSIBLE = (INVERSES.values.uniq + [:execute_nodedb]).freeze
 
-        # Each one inverts to the other and keeps every argument, `on:` included.
+        # Each one inverts to the other and keeps `on:` and the policy arguments.
         ROW_POLICY = %i[create_rls_policy drop_rls_policy].freeze
 
         # Extends the recorder of a NodeDB connection only, so the recorder of

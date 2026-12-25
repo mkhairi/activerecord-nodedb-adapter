@@ -6,6 +6,10 @@ applies it to each query of that login.
 **A superuser login bypasses policies.** Give the app a login that is not a
 superuser.
 
+Only a superuser or a `tenant_admin` login can create, drop or list policies.
+The migration login must be one of them. A `tenant_admin` login does not bypass
+policies.
+
 ## Create and drop
 
 ```ruby
@@ -31,9 +35,15 @@ Never build it from request data.
 `drop_rls_policy(name, on:, if_exists: false)` removes a policy. NodeDB refuses
 `DROP COLLECTION` while a policy is on the collection, so drop the policy first.
 
+With `table_name_prefix` or `table_name_suffix`, Rails adds them to the policy
+name and not to `on:`. Pass the full collection name in `on:`.
+
+Names keep their case. `on: "Notes"` does not match the collection `notes`.
+
 ## Rollback
 
-`create_rls_policy` rolls back in `change`. `drop_rls_policy` rolls back only
+`create_rls_policy` rolls back in `change`. The rollback drops the policy, also
+when `if_not_exists: true` kept an older one. `drop_rls_policy` rolls back only
 with `using:`. Pass `for:` and `restrictive:` too, as the policy had them.
 Without them, the rollback creates a permissive policy for `:all`.
 
@@ -56,10 +66,10 @@ it. The dump writes a comment for each policy:
 `db:schema:load` and `db:test:prepare` create no policy. Create each policy
 again after a load, for example in a setup task with `if_not_exists: true`.
 
-Only an admin login can list policies. The dump of another login writes this:
+The dump of a login that cannot list policies writes this:
 
 ```ruby
-  # Row policies are unknown: the server refuses to list them for this login.
+  # Row policies are unknown: the server did not list them for this login.
   # A schema load creates no policy. The app must create each one again.
 ```
 
@@ -114,3 +124,6 @@ Rails uses the first shard outside `connected_to`. Wrap each request and job in
 
 A model that does not inherit `TenantRecord` uses the `primary` login. A
 superuser there sees every row.
+
+Put a login that owns no rows first, so code outside `connected_to` reads
+nothing.

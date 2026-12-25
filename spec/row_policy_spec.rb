@@ -40,6 +40,8 @@ RSpec.describe "Row policy helpers", :integration do
 
       after do
         login.disconnect!
+      ensure
+        # A login that cannot be created must not leave a policy behind.
         [policy, "second #{suffix}"].each do |each_policy|
           conn.execute(%(DROP RLS POLICY IF EXISTS "#{each_policy}" ON "#{name}"))
         end
@@ -130,5 +132,28 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::SchemaStatements do
     [nil, "", "  "].each do |value|
       expect { conn.create_rls_policy("p", on: "t", using: value) }.to raise_error(ArgumentError, /using:/)
     end
+  end
+end
+
+# Needs no daemon.
+RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::SchemaStatements, "row policy SQL" do
+  let(:conn) { ActiveRecord::ConnectionAdapters::NodedbAdapter.allocate }
+
+  it "quotes both names and keeps their case" do
+    expect(conn).to receive(:execute_nodedb).with(%(CREATE RLS POLICY "P" ON "My Notes" FOR ALL USING (true)))
+
+    conn.create_rls_policy(:P, on: "My Notes", using: "true")
+  end
+
+  it "drops with every argument that a create can carry" do
+    expect(conn).to receive(:execute_nodedb).with(%(DROP RLS POLICY "p" ON "t"))
+
+    conn.drop_rls_policy("p", on: "t", using: "true", for: :read, restrictive: true, if_not_exists: true)
+  end
+
+  it "refuses a misspelled keyword of a drop" do
+    expect(conn).not_to receive(:execute_nodedb)
+
+    expect { conn.drop_rls_policy("p", on: "t", usng: "true") }.to raise_error(ArgumentError, /usng/)
   end
 end

@@ -118,7 +118,7 @@ module ActiveRecord
         rescue ActiveRecord::QueryAborted
           raise
         rescue ActiveRecord::StatementInvalid
-          stream.puts "  # Row policies are unknown: the server refuses to list them for this login."
+          stream.puts "  # Row policies are unknown: the server did not list them for this login."
           stream.puts "  # A schema load creates no policy. The app must create each one again."
         end
 

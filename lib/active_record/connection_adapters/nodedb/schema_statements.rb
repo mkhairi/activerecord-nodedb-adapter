@@ -219,9 +219,9 @@ module ActiveRecord
             "FOR #{operation.upcase} USING (#{using})#{" RESTRICTIVE" if restrictive}")
         end
 
-        # `using:`, `for:` and `restrictive:` do nothing here. A rollback needs
-        # them to create the policy again.
-        def drop_rls_policy(name, on:, using: nil, if_exists: false, **)
+        # `using:`, `for:`, `restrictive:` and `if_not_exists:` do nothing here.
+        # A rollback needs the first three to create the policy again.
+        def drop_rls_policy(name, on:, using: nil, for: nil, restrictive: nil, if_exists: false, if_not_exists: nil)
           execute_nodedb("DROP RLS POLICY #{"IF EXISTS " if if_exists}" \
             "#{quote_column_name(name)} ON #{quote_table_name(on)}")
         end

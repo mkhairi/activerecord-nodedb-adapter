@@ -302,7 +302,7 @@ RSpec.describe "SchemaDumper vs tenant-homed collections", :integration do
         schema = dump(transport, username: user, password: password)
 
         expect(schema).to include(%(create_document_strict "#{kept}"))
-        expect(schema.scan("# Row policies are unknown").size).to eq(1)
+        expect(schema.scan("# Row policies are unknown: the server did not list them for this login.").size).to eq(1)
         expect(schema).not_to include("own rows")
       ensure
         conn.execute("DROP USER IF EXISTS #{user}")
@@ -341,6 +341,17 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::SchemaDumper do
 
     expect(stream.string).to include(%(row policy "p\\nraise 'boom'" on "notes"))
     expect(stream.string.lines.grep(/boom/)).to all(start_with("  #"))
+  end
+
+  it "writes the policies in the order of collection and name" do
+    conn = connection_with_policies
+    allow(conn).to receive(:execute_nodedb).with("SHOW RLS POLICIES")
+      .and_return([{"name" => "b", "collection" => "notes"}, {"name" => "a", "collection" => "notes"}])
+    stream = StringIO.new
+
+    described_class.new(conn).tables(stream)
+
+    expect(stream.string.scan(/row policy "(\w+)"/).flatten).to eq(%w[a b])
   end
 
   it "raises when the connection is lost on the list of row policies" do
