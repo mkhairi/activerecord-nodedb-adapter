@@ -94,6 +94,21 @@ module NodeDB
       end
     end
 
+    # NodeDB applies the AS OF of a subquery to the whole statement. The outer
+    # query then reads old rows without an error, so `where(col: relation)`
+    # raises for an `as_of` relation. Rails builds that condition here.
+    module RefuseSubquery # :nodoc:
+      def call(attribute, value)
+        if value.is_a?(ReadOnlyRelation)
+          raise ArgumentError, "an as_of relation does not work as a subquery, " \
+            "because NodeDB applies its time to the whole statement. Use pluck first"
+        end
+
+        super
+      end
+    end
+    ActiveRecord::PredicateBuilder::RelationHandler.prepend(RefuseSubquery)
+
     # Rails lets these three write from a read-only record.
     module ReadOnlyRecord # :nodoc:
       def delete = _raise_readonly_record_error

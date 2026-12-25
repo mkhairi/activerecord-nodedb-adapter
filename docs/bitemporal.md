@@ -98,20 +98,25 @@ These raise `ActiveRecord::StatementInvalid`:
 
 - `joins`, `left_joins`, `eager_load` and `includes` with references
 - `lock`
-- `as_of` on the relation and on a subquery inside it
-- an `as_of` subquery without a `where`
 
 ### Subqueries
 
-The server applies one `AS OF` to the whole statement. Do not use an `as_of`
-relation as a subquery or in `with`. `AuditLog.where(id: old.where(...).select(:id))`
-reads the outer rows at the old time too, without an error. A subquery inside an
-`as_of` relation also reads at that time. Load the ids first:
+NodeDB applies one `AS OF` to the whole statement. So an `as_of` relation in a
+hash condition, such as `where(id: relation)`, `where.not` or `rewhere`, raises
+`ArgumentError`. Load the values first:
 
 ```ruby
 ids = AuditLog.as_of(time).where(actor: "alice").pluck(:id)
 AuditLog.where(id: ids) # current rows
 ```
+
+A plain relation as a subquery inside an `as_of` relation reads at the time of
+the outer relation.
+
+The check covers hash conditions only. Do not pass an `as_of` relation to a
+string condition such as `where("id IN (?)", relation)`, to `with`, `from` or
+`arel`. No error stops these calls in Ruby. The server rejects the statement, or
+reads all of it at the old time.
 
 A record from `as_of` raises `ActiveRecord::ReadOnlyRecord` for `save`,
 `update`, `destroy`, `delete`, `touch`, `update_column`, `increment!` and

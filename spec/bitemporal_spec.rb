@@ -164,6 +164,67 @@ RSpec.describe NodeDB::Bitemporal, :integration do
       end
     end
 
+    describe ".as_of as a subquery" do
+      let(:past) { BtOrder.history("o1").first["_ts_system"].to_i }
+      let(:old) { BtOrder.as_of(past) }
+      let(:refusal) { [ArgumentError, /does not work as a subquery.*Use pluck first/] }
+
+      forms = {
+        "where" => ->(old) { BtOrder.where(id: old.where(status: "placed").select(:id)) },
+        "where without a select" => ->(old) { BtOrder.where(id: old) },
+        "where.not" => ->(old) { BtOrder.where.not(id: old.where(status: "placed").select(:id)) },
+        "rewhere" => ->(old) { BtOrder.where(id: "o1").rewhere(id: old.select(:id)) },
+        "an as_of outer relation" => ->(old) { old.where(id: old.select(:id)) },
+        "unscope(:from)" => ->(old) { BtOrder.where(id: old.unscope(:from).select(:id)) },
+        "only(:where)" => ->(old) { BtOrder.where(id: old.only(:where)) }
+      }
+
+      forms.each do |form, call|
+        it "raises in #{form}" do
+          expect { call.call(old) }.to raise_error(*refusal)
+        end
+      end
+
+      it "raises for an outer model without the concern" do
+        other = "bt_other_#{SecureRandom.hex(4)}"
+        conn.create_collection(other, engine: :document_strict, id: false) do |t|
+          t.text :id, primary_key: true
+          t.text :order_id
+        end
+        tname = other
+        stub_const("BtItem", Class.new(ActiveRecord::Base) do
+          self.table_name = tname
+          self.primary_key = "id"
+        end)
+
+        expect { BtItem.where(order_id: old.select(:id)) }.to raise_error(*refusal)
+      ensure
+        conn.drop_collection(other, if_exists: true)
+      end
+
+      it "gives the current rows of the old ids after pluck" do
+        ids = old.where(status: "placed").pluck(:id)
+
+        expect(BtOrder.where(id: ids).pluck(:id, :status)).to eq([["o1", "shipped"]])
+      end
+
+      it "leaves a plain subquery of the same model alone" do
+        placed = BtOrder.where(status: "placed").select(:id)
+
+        expect(BtOrder.where(id: placed).pluck(:id)).to eq(["o2"])
+        expect(BtOrder.where.not(id: placed).pluck(:id)).to eq(["o1"])
+      end
+
+      # Rails builds these reads with its own conditions on the relation.
+      it "keeps find, find_each and in_batches of the relation" do
+        each = []
+        old.find_each(batch_size: 1) { |record| each << record.status }
+        batches = old.in_batches(of: 1).map { |batch| batch.pluck(:status) }
+
+        expect([old.find(["o1"]).map(&:status), each, batches]).to eq([["placed"], ["placed"], [["placed"]]])
+      end
+    end
+
     describe ".as_of writes" do
       let(:current) do
         -> { BtOrder.order(:id).map { |r| r.attributes.values_at("id", "status", "n", "seen_at") } }
