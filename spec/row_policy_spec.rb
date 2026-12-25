@@ -14,10 +14,19 @@ RSpec.describe "Row policy helpers", :integration do
         password = SecureRandom.hex(16)
         conn.execute("CREATE USER #{user} WITH PASSWORD '#{password}' ROLE readwrite")
         config = ActiveRecord::Base.connection_db_config.configuration_hash
-        port = (transport == "native") ? NodedbHelper::NATIVE_PORT : config[:port]
-        ActiveRecord::ConnectionAdapters::NodedbAdapter.new(
-          config.merge(transport: transport, port: port, username: user, password: password)
-        )
+        ActiveRecord::ConnectionAdapters::NodedbAdapter.new(config.merge(username: user, password: password))
+      end
+
+      # The helpers run over the transport under test. Every other spec expects pgwire.
+      around do |example|
+        if NODEDB_AVAILABLE
+          config = ActiveRecord::Base.connection_db_config.configuration_hash
+          port = (transport == "native") ? NodedbHelper::NATIVE_PORT : config[:port]
+          ActiveRecord::Base.establish_connection(config.merge(transport: transport, port: port))
+        end
+        example.run
+      ensure
+        NodedbHelper.connect! if NODEDB_AVAILABLE
       end
 
       before do
@@ -53,6 +62,7 @@ RSpec.describe "Row policy helpers", :integration do
       end
 
       it "limits the rows of a second login, until the drop" do
+        expect([conn, login].map { |each| each.send(:native_transport?) }).to all(be(transport == "native"))
         expect(ids(login)).to eq(%w[mine theirs])
 
         create
