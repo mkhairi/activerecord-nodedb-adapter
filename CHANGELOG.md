@@ -121,6 +121,13 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   write on it went to another row. A join with no column in common raises too.
   `ids`, `count`, `exists?`, `update_all` and `delete_all` work. Use `preload`
   to load an association.
+- **Breaking**: a record load raises `ArgumentError` when the result has one
+  column name twice with different values. NodeDB returns the columns of both
+  sides for a join of a collection to itself, so `Node.joins(:parent)` gave
+  records with the id and values of the parent, and a write on one went to the
+  parent row. Select the columns by name, use `preload` or `eager_load`, or
+  set `enumerate_columns_in_select_statements = true` on the model. A computed
+  column under the name of a real column raises too.
 
 ### Fixed
 
@@ -153,6 +160,11 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   number. Before, NodeDB read it as 1.0, and `GRAPH PATH` took the wrong path.
   An edge stored earlier keeps the text weight. Insert an edge again to store
   its weight as a number.
+
+### Documentation
+
+- `docs/KNOWN_ISSUES.md` lists the joins that return wrong rows on builds
+  before `9d7f4d910`.
 
 ## [0.1.0.alpha.34] — 2026-12-25
 
