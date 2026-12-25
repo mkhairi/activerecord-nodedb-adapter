@@ -230,7 +230,8 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
       conn.execute("UPDATE #{name} SET seen_at = '2026-01-02 03:04:05' WHERE id = 'a'")
       key = doc.nearest_vector(query, limit: 3).eager_load(:kids).cache_key(:seen_at)
 
-      expect(key).to match(%r{\Aranked_rows/query-\h+-3-20260102030405})
+      # Rails counts the joined rows of a, b and c: 1 + 3 + 1.
+      expect(key).to match(%r{\Aranked_rows/query-\h+-5-20260102030405})
     end
 
     it "pick reads a raw column of the best row, with the limit of the search" do
