@@ -43,6 +43,8 @@ conn.select_all("SELECT id, geom, label FROM places").to_a
 
 A model attribute takes WKT, GeoJSON text or a GeoJSON Hash:
 `Place.create!(id: 2, geom: {type: "Point", coordinates: [101.6869, 3.139]})`.
+Coordinates must be Integers or Floats. A parameters object is not a Hash, so
+permit a request parameter first and call `to_h` on it.
 
 ## Predicate helpers
 
