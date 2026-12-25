@@ -28,6 +28,23 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ### Changed
 
+- **Breaking**: `NodeDB::Bitemporal.as_of` returns a read-only
+  `ActiveRecord::Relation`, not an Array of hashes. A row is a model record, so
+  values have the model types. `row["status"]` still works. Hash methods such
+  as `fetch`, `dig` and `keys` do not exist on a record, and `<<` or `sort!`
+  do not exist on the relation. `map(&:attributes)` gives hashes. In a
+  condition such as `where(id: relation)` or `where("id IN (?)", relation)`,
+  the relation raises `ArgumentError`, because NodeDB applies its time to the
+  whole statement.
+- **Breaking**: `as_of` applies a `select` of the scope. Before, it ignored it.
+- **Breaking**: bulk writes on the `as_of` relation raise `ArgumentError`.
+  `new`, `build`, `first_or_initialize` and `find_or_initialize_by` raise too.
+  Writes on its records raise `ActiveRecord::ReadOnlyRecord`.
+- **Breaking**: `as_of` runs its query when you read the relation, not when you
+  call `as_of`. A server error raises at that point.
+- **Breaking**: over the native transport, an `as_of` record of a schemaless
+  collection returns numbers, booleans and arrays as Strings, as plain reads do.
+  The hashes kept their types.
 - **Breaking**: `search_vector` and `fts_search` accept only a plain column name.
 - **Breaking**: `limit:` of `search_vector` and `fts_search` must be a positive
   Integer. A String such as `"10"`, `nil` or `0` raises `ArgumentError`.

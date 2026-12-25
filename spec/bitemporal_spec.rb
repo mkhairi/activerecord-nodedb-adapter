@@ -11,6 +11,8 @@ RSpec.describe NodeDB::Bitemporal, :integration do
       conn.create_collection(name, engine: :document_strict, bitemporal: true, id: false) do |t|
         t.text :id, primary_key: true
         t.text :status
+        t.integer :n
+        t.datetime :seen_at
       end
 
       tname = name
@@ -111,6 +113,270 @@ RSpec.describe NodeDB::Bitemporal, :integration do
         expect(rows.map { |r| r["id"] }).to contain_exactly("o1", "o2")
         expect(rows.find { |r| r["id"] == "o1" }["status"]).to eq("shipped")
       end
+
+      let(:past) { BtOrder.history("o1").first["_ts_system"].to_i }
+
+      it "returns a read-only relation that reads the old state" do
+        old = BtOrder.as_of(past)
+
+        expect(old).to be_a(ActiveRecord::Relation)
+        expect(old).to be_readonly
+        expect(old.where(status: "placed").pluck(:id)).to eq(["o1"])
+        expect(old.count).to eq(1)
+        expect(old.find("o1")).to be_readonly
+        expect(old.find("o1").status).to eq("placed")
+        expect(old.order(id: :desc).limit(1).map(&:status)).to eq(["placed"])
+        expect(old.exists?("o2")).to be(false)
+        expect(old.where(status: "shipped")).to be_empty
+      end
+
+      it "applies a select of the scope" do
+        row = BtOrder.select(:id).as_of(past).to_a.first
+
+        expect(row.attributes).to eq("id" => "o1")
+      end
+
+      it "keeps a literal OR of the scope apart from a later where" do
+        either = BtOrder.where(Arel.sql("id = ? OR id = ?", "o1", "o2"))
+
+        expect(either.as_of(Time.now + 60).where(status: "placed").pluck(:id)).to eq(["o2"])
+      end
+
+      it "yields each record to a load block" do
+        ids = []
+        BtOrder.as_of(past).load { |record| ids << record.id }
+
+        expect(ids).to eq(["o1"])
+      end
+
+      it "reads current rows after unscope(:from), except and only, and keeps the guard" do
+        old = BtOrder.as_of(past)
+
+        [old.unscope(:from), old.except(:from, :extending), old.only(:where)].each do |current|
+          expect(current.count).to eq(2)
+          expect { current.delete_all }.to raise_error(ArgumentError, /read-only relation/)
+        end
+        expect(BtOrder.count).to eq(2)
+      end
+
+      it "raises for a limit in the scope" do
+        expect { BtOrder.limit(1).as_of(past) }.to raise_error(ArgumentError, /limit of the scope/)
+      end
+    end
+
+    describe ".as_of as a subquery" do
+      let(:past) { BtOrder.history("o1").first["_ts_system"].to_i }
+      let(:old) { BtOrder.as_of(past) }
+      let(:refusal) { [ArgumentError, /does not work as a subquery.*Use pluck first/] }
+
+      forms = {
+        "where" => ->(old) { BtOrder.where(id: old.where(status: "placed").select(:id)) },
+        "where without a select" => ->(old) { BtOrder.where(id: old) },
+        "where.not" => ->(old) { BtOrder.where.not(id: old.where(status: "placed").select(:id)) },
+        "rewhere" => ->(old) { BtOrder.where(id: "o1").rewhere(id: old.select(:id)) },
+        "an as_of outer relation" => ->(old) { old.where(id: old.select(:id)) },
+        "unscope(:from)" => ->(old) { BtOrder.where(id: old.unscope(:from).select(:id)) },
+        "only(:where)" => ->(old) { BtOrder.where(id: old.only(:where)) }
+      }
+
+      forms.each do |form, call|
+        it "raises in #{form}" do
+          expect { call.call(old) }.to raise_error(*refusal)
+        end
+      end
+
+      bound = {
+        "a ? value" => ->(old) { BtOrder.where("id IN (?)", old) },
+        "a named value" => ->(old) { BtOrder.where("id IN (:ids)", ids: old) },
+        "where.not with a ? value" => ->(old) { BtOrder.where.not("id IN (?)", old) },
+        "having with a ? value" => ->(old) { BtOrder.group(:id).having("id IN (?)", old) }
+      }
+
+      bound.each do |form, call|
+        it "raises for #{form}" do
+          expect { call.call(old.select(:id)) }.to raise_error(*refusal)
+        end
+      end
+
+      it "leaves a plain relation as a ? value alone" do
+        placed = BtOrder.where(status: "placed").select(:id)
+
+        expect(BtOrder.where("id IN (?)", placed).pluck(:id)).to eq(["o2"])
+        expect(BtOrder.where("id IN (:ids)", ids: placed).pluck(:id)).to eq(["o2"])
+      end
+
+      it "raises for an outer model without the concern" do
+        other = "bt_other_#{SecureRandom.hex(4)}"
+        conn.create_collection(other, engine: :document_strict, id: false) do |t|
+          t.text :id, primary_key: true
+          t.text :order_id
+        end
+        tname = other
+        stub_const("BtItem", Class.new(ActiveRecord::Base) do
+          self.table_name = tname
+          self.primary_key = "id"
+        end)
+
+        expect { BtItem.where(order_id: old.select(:id)) }.to raise_error(*refusal)
+      ensure
+        conn.drop_collection(other, if_exists: true)
+      end
+
+      it "gives the current rows of the old ids after pluck" do
+        ids = old.where(status: "placed").pluck(:id)
+
+        expect(BtOrder.where(id: ids).pluck(:id, :status)).to eq([["o1", "shipped"]])
+      end
+
+      it "leaves a plain subquery of the same model alone" do
+        placed = BtOrder.where(status: "placed").select(:id)
+
+        expect(BtOrder.where(id: placed).pluck(:id)).to eq(["o2"])
+        expect(BtOrder.where.not(id: placed).pluck(:id)).to eq(["o1"])
+      end
+
+      # Rails builds these reads with its own conditions on the relation.
+      it "keeps find, find_each and in_batches of the relation" do
+        each = []
+        old.find_each(batch_size: 1) { |record| each << record.status }
+        batches = old.in_batches(of: 1).map { |batch| batch.pluck(:status) }
+
+        expect([old.find(["o1"]).map(&:status), each, batches]).to eq([["placed"], ["placed"], [["placed"]]])
+      end
+    end
+
+    describe ".as_of writes" do
+      let(:current) do
+        -> { BtOrder.order(:id).map { |r| r.attributes.values_at("id", "status", "n", "seen_at") } }
+      end
+      let(:refusal) { [ArgumentError, /as_of returns a read-only relation\. It does not accept /] }
+      let(:now) { BtOrder.as_of(Time.now + 60) }
+
+      before { BtOrder.where(id: "o1").update_all(n: 5) }
+
+      row = {id: "o3", status: "new"}
+      writers = {
+        update_all: ->(r) { r.update_all(status: "x") },
+        delete_all: ->(r) { r.delete_all },
+        destroy_all: ->(r) { r.destroy_all },
+        delete_by: ->(r) { r.delete_by(id: "o1") },
+        destroy_by: ->(r) { r.destroy_by(id: "o1") },
+        delete: ->(r) { r.delete("o1") },
+        destroy: ->(r) { r.destroy("o1") },
+        update: ->(r) { r.update("o1", status: "x") },
+        update!: ->(r) { r.update!("o1", status: "x") },
+        touch_all: ->(r) { r.touch_all(:seen_at) },
+        update_counters: ->(r) { r.update_counters(n: 1) },
+        increment_counter: ->(r) { r.increment_counter(:n, "o1") },
+        decrement_counter: ->(r) { r.decrement_counter(:n, "o1") },
+        reset_counters: ->(r) { r.reset_counters("o1", :items) },
+        insert: ->(r) { r.insert(row) },
+        insert!: ->(r) { r.insert!(row) },
+        insert_all: ->(r) { r.insert_all([row]) },
+        insert_all!: ->(r) { r.insert_all!([row]) },
+        upsert: ->(r) { r.upsert({id: "o1", status: "x"}) },
+        upsert_all: ->(r) { r.upsert_all([{id: "o1", status: "x"}]) },
+        new: ->(r) { r.new(row) },
+        build: ->(r) { r.build(row) },
+        create: ->(r) { r.create(row) },
+        create!: ->(r) { r.create!(row) },
+        first_or_create: ->(r) { r.where(id: "o3").first_or_create(status: "new") },
+        first_or_create!: ->(r) { r.where(id: "o3").first_or_create!(status: "new") },
+        first_or_initialize: ->(r) { r.where(id: "o3").first_or_initialize },
+        find_or_create_by: ->(r) { r.find_or_create_by(row) },
+        find_or_create_by!: ->(r) { r.find_or_create_by!(row) },
+        find_or_initialize_by: ->(r) { r.find_or_initialize_by(row) },
+        create_or_find_by: ->(r) { r.create_or_find_by(row) },
+        create_or_find_by!: ->(r) { r.create_or_find_by!(row) }
+      }
+
+      writers.each do |writer, call|
+        it "#{writer} raises and keeps the current rows" do
+          rows = current.call
+
+          expect { call.call(now) }.to raise_error(*refusal)
+          expect(current.call).to eq(rows)
+        end
+      end
+
+      chains = {
+        "where" => ->(r) { r.where(id: "o1").update_all(status: "x") },
+        "in_batches.update_all" => ->(r) { r.in_batches.update_all(status: "x") },
+        "in_batches.delete_all" => ->(r) { r.in_batches.delete_all },
+        "merge into a plain relation" => ->(r) { BtOrder.where(id: "o1").merge(r).update_all(status: "x") },
+        "merge of a plain relation" => ->(r) { r.merge(BtOrder.where(id: "o1")).update_all(status: "x") },
+        "or" => ->(r) { r.where(id: "o1").or(r.where(id: "o2")).update_all(status: "x") },
+        "unscope(:readonly)" => ->(r) { r.unscope(:readonly).delete_all },
+        "unscope(:from)" => ->(r) { r.unscope(:from).delete_all },
+        "scoping" => ->(r) { r.scoping { BtOrder.delete_all } },
+        "a loaded relation" => ->(r) { r.load.delete_all }
+      }
+
+      chains.each do |chain, call|
+        it "raises after #{chain} and keeps the current rows" do
+          rows = current.call
+
+          expect { call.call(now) }.to raise_error(*refusal)
+          expect(current.call).to eq(rows)
+        end
+      end
+
+      # The limit of the guard that docs/bitemporal.md states.
+      it "does not stop create! or a counter in a scoping block" do
+        now.scoping do
+          BtOrder.create!(id: "o3", status: "new")
+          BtOrder.increment_counter(:n, "o1")
+        end
+
+        expect(BtOrder.order(:id).pluck(:id, :n)).to eq([["o1", 6], ["o2", nil], ["o3", nil]])
+      end
+
+      it "cannot be joined to a plain relation with or" do
+        expect { BtOrder.where(id: "o1").or(now) }.to raise_error(ArgumentError, /structurally compatible/)
+        expect { now.or(BtOrder.where(id: "o1")) }.to raise_error(ArgumentError, /structurally compatible/)
+      end
+
+      record_writers = {
+        "save" => ->(r) { r.save },
+        "update" => ->(r) { r.update(status: "x") },
+        "destroy" => ->(r) { r.destroy },
+        "delete" => ->(r) { r.delete },
+        "update_column" => ->(r) { r.update_column(:status, "x") },
+        "touch" => ->(r) { r.touch(:seen_at) },
+        "increment!" => ->(r) { r.increment!(:n) },
+        "decrement!" => ->(r) { r.decrement!(:n) },
+        "toggle!" => ->(r) { r.toggle!(:status) },
+        "save of becomes" => ->(r) { r.becomes(BtOrder).save },
+        "delete of becomes" => ->(r) { r.becomes(BtOrder).delete }
+      }
+
+      record_writers.each do |writer, call|
+        it "#{writer} of a record raises and keeps the current rows" do
+          rows = current.call
+          record = BtOrder.as_of(Time.now + 60).unscope(:readonly).find("o1")
+
+          expect { call.call(record) }.to raise_error(ActiveRecord::ReadOnlyRecord)
+          expect(current.call).to eq(rows)
+        end
+      end
+
+      it "reload reads the current row and keeps the record read-only" do
+        record = BtOrder.as_of(BtOrder.history("o1").first["_ts_system"].to_i).find("o1")
+        expect(record.status).to eq("placed")
+
+        expect(record.reload.status).to eq("shipped")
+        expect(record).to be_readonly
+        expect { record.delete }.to raise_error(ActiveRecord::ReadOnlyRecord)
+      end
+
+      it "leaves the records of a plain relation writable" do
+        BtOrder.as_of(Time.now + 60).to_a
+        record = BtOrder.find("o1")
+        record.increment!(:n)
+        record.delete
+
+        expect(BtOrder.where(id: "o1")).to be_empty
+      end
     end
 
     it "reads every field and the _ts_* columns of a schemaless collection" do
@@ -180,5 +446,34 @@ RSpec.describe NodeDB::Bitemporal, ".system_time_ms" do
     all = (1_798_136_059_000...1_798_136_060_000).to_a
 
     expect(all.map { |ms| described_class.system_time_ms(Time.at(ms / 1000.0)) }).to eq(all)
+  end
+end
+
+# Needs no daemon. The guard patches Rails classes while the adapter loads.
+RSpec.describe NodeDB::Bitemporal, "load order" do
+  it "loads in a process that has not loaded ActiveRecord::Relation" do
+    script = 'require "active_record"; require "active_record/connection_adapters/nodedb_adapter"'
+
+    expect(system(RbConfig.ruby, "-I#{File.expand_path("../lib", __dir__)}", "-e", script)).to be(true)
+  end
+end
+
+# Needs no daemon. The module of the guard sits on every string condition.
+RSpec.describe NodeDB::Bitemporal, "string conditions with other values" do
+  let(:conn) { ActiveRecord::ConnectionAdapters::NodedbAdapter.new({adapter: "nodedb"}) }
+  let(:model) do
+    Class.new(ActiveRecord::Base) do
+      def self.name = "BtPlain"
+      self.table_name = "things"
+    end
+  end
+
+  before { allow(model).to receive(:with_connection).and_yield(conn) }
+
+  it "keeps the SQL of ? and named values" do
+    sql = 'SELECT "things".* FROM "things" WHERE (a = 1 AND b IN (2, 3))'
+
+    expect(model.where("a = ? AND b IN (?)", 1, [2, 3]).to_sql).to eq(sql)
+    expect(model.where("a = :a AND b IN (:b)", a: 1, b: [2, 3]).to_sql).to eq(sql)
   end
 end
