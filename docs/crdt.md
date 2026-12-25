@@ -22,6 +22,8 @@ that you do not give become NULL. A plain collection raises `RecordNotUnique`.
 The adapter does not check for the id first, because another client can insert
 it after the check. Use a new id for each row, such as a UUID.
 
+Do not create a unique index on a CRDT collection.
+
 | Call | Result |
 |------|--------|
 | `create!` with a new id, `find`, `where`, `update!`, `destroy`, rollback | Work |
