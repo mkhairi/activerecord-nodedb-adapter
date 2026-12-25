@@ -534,15 +534,34 @@ module ActiveRecord
         "or run DROP COLLECTION <name> PURGE as an admin first."
       private_constant :SOFT_DELETED_HINT
 
+      # NodeDB reports a unique violation at the COMMIT of a write to a CRDT
+      # collection as a serialization failure. The text is matched from its
+      # start, because a message can hold a value that the user chose.
+      UNIQUE_VIOLATION_AT_COMMIT = Regexp.new(
+        "\\A(?:ERROR: +|40001: transaction commit failed: )write refused without applying, retry: " \
+        "the committed redo record failed part way through its install and every write of it was rolled back: " \
+        'RejectedConstraint \{ constraint: "unique",'
+      )
+      private_constant :UNIQUE_VIOLATION_AT_COMMIT
+
       # Over pgwire the connect succeeds, and the first statement gets the
       # FATAL error. DROP DATABASE on a missing name has the same SQLSTATE
       # with severity ERROR. There the connected database exists.
       def translate_exception(exception, message:, sql:, binds:)
         message = "#{message.chomp}\n#{SOFT_DELETED_HINT}" if message.include?("over soft-deleted collection")
+        if unique_violation_at_commit?(exception)
+          return RecordNotUnique.new(message, sql: sql, binds: binds, connection_pool: @pool)
+        end
         return super unless exception.is_a?(PG::InvalidCatalogName)
         return super unless exception.result&.error_field(PG::PG_DIAG_SEVERITY) == "FATAL"
 
         no_database_error
+      end
+
+      def unique_violation_at_commit?(exception)
+        exception.is_a?(PG::Error) &&
+          exception.result&.error_field(PG::PG_DIAG_SQLSTATE) == SERIALIZATION_FAILURE &&
+          UNIQUE_VIOLATION_AT_COMMIT.match?(exception.message)
       end
 
       # db_error builds the message, but takes no pool.

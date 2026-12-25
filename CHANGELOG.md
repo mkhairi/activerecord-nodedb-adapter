@@ -10,6 +10,12 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Fixed
+
+- A unique violation in a transaction on a CRDT collection raises
+  `ActiveRecord::RecordNotUnique`. It raised `ActiveRecord::SerializationFailure`,
+  which tells a caller to retry, and the retry fails again.
+
 ## [0.1.0.alpha.33] — 2026-12-25
 
 Tracks NodeDB upstream 0.7.2 at `6dc90172e`. Requires NodeDB upstream
