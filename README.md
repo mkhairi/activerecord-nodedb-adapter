@@ -251,6 +251,7 @@ end
 
 Metric.since(1.hour.ago).where(host: "web-01")
 Metric.select(Metric.time_bucket("5 minutes")).group("bucket")
+Metric.group_by_bucket("5 minutes").average(:cpu)  # => { Time => Float }
 ```
 
 ### Spatial
@@ -262,6 +263,7 @@ end
 
 Location.within_distance(lat: 40.75, lon: -73.98, meters: 500)
 Location.order_by_distance(lat: 40.75, lon: -73.98).limit(5)
+Location.order_by_distance(lat: 40.75, lon: -73.98).count
 Location.within_bbox(min_lon: -74.0, min_lat: 40.7, max_lon: -73.9, max_lat: 40.8)
 ```
 
