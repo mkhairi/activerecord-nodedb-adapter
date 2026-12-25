@@ -10,6 +10,11 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+## [0.1.0.alpha.34] — 2026-12-25
+
+Tracks NodeDB upstream 0.7.2 at `9d7f4d910`. Requires NodeDB upstream
+`main` at `6dc90172e` or newer and `nodedb-ruby >= 0.1.0.alpha.23`.
+
 ### Added
 
 - `docs/crdt.md` lists which calls work on a CRDT collection.
@@ -22,6 +27,15 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 - `schema.rb` keeps `engine_options: {crdt: true}`. Before, a load created a
   plain collection. The dump leaves the option out for a collection without a
   primary key, and for a user who cannot write to the collection.
+
+### Documentation
+
+- The known issues say that NodeDB ignores `metric`, `m` and `ef_construction`
+  when it builds the index of a vector-engine collection. An `l2` search then
+  misses near rows without an error. The workaround is to create the index
+  before the first row is stored. The README example now does so.
+- `SECURITY.md` says which releases get security fixes and how to report a
+  vulnerability in private. It was an unfilled template.
 
 ## [0.1.0.alpha.33] — 2026-12-25
 
