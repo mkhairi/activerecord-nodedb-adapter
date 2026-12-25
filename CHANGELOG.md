@@ -43,14 +43,17 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   `JSON` column does. An assigned String that holds JSON is parsed. Before, it
   was stored as a JSON string. Stored text that is not valid JSON reads as the
   String. Before, it read as `nil`.
-- **Breaking**: a collection name passed from Ruby is case-exact. For a
+- **Breaking**: a schema read takes the collection name as written. For a
   collection stored as `notes`, `primary_key("Notes")`, `columns("Notes")` and
   `column_exists?("Notes", ...)` raise `ActiveRecord::StatementInvalid`, and
   `data_source_exists?("Notes")` over native is `false`, as it is over pgwire.
-  `create_collection "Notes"` sends the name bare, so it stores `notes`. A raw
+  `create_collection "Notes"` sends the name bare, so it stores `notes`.
+  `drop_collection "Notes"` sends the name bare too, so it drops `notes`.
+  `kv_collection?("Notes")` and `schemaless_collection?("Notes")` raise. A raw
   `INSERT INTO Notes` still works. A model with `self.table_name = "Notes"`
-  now raises on `column_names`, `new`, `where` and `find_by_sql`. Before, those
-  worked, and its queries raised. Set `self.table_name = "notes"`.
+  now raises on `column_names`, `new`, `where` with a Hash, and `find_by_sql`
+  that returns a row. Before, those worked, and its queries raised. Set
+  `self.table_name = "notes"`.
 
 ### Fixed
 

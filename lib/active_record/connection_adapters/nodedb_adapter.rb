@@ -379,6 +379,7 @@ module ActiveRecord
       # DESCRIBE instead (cheap; errors when the collection is absent).
       def data_source_exists?(name)
         return super unless native_transport?
+        return false if name.blank?
 
         # A missing name is an error, which aborts an open transaction. A nested
         # transaction limits it to this query. Rails sends a savepoint, or
@@ -490,13 +491,14 @@ module ActiveRecord
 
       # Rails drops the quotes of the name in an INSERT, and describe_sql quotes
       # it again. NodeDB folds a bare name and not a quoted one, so fold a name
-      # that the SQL wrote without quotes.
+      # that the SQL wrote without quotes. The pattern is the one of Rails, so
+      # both read the same name.
       def extract_table_ref_from_insert_sql(sql)
         ref = super
         return ref unless ref
 
-        written = sql[/\binto\s+("[^"]*"|[^\s(]+)/i, 1]
-        written&.include?('"') ? ref : ref.downcase
+        written = sql[/into\s("[-A-Za-z0-9_."\[\]\s]+"|[A-Za-z0-9_."\[\]]+)\s*/im, 1]
+        written.include?('"') ? ref : ref.downcase
       end
 
       # pg_constraint lists the unique indexes. A superuser also sees those of

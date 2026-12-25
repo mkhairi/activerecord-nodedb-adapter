@@ -83,6 +83,21 @@ RSpec.describe "a collection with upper-case letters in its name", :integration 
       conn.drop_collection("test_adapter_case_#{suffix}", if_exists: true)
     end
 
+    it "answers false for a blank name, and an abstract class keeps its defaults" do
+      stub_const("TestAppRecord", Class.new(ActiveRecord::Base) { self.abstract_class = true })
+      app_model = stub_const("TestAppModel", Class.new(TestAppRecord) { self.table_name = "test_adapter_app" })
+
+      [nil, ""].each do |blank|
+        expect([conn.data_source_exists?(blank), conn.table_exists?(blank)]).to all(be_falsey)
+        expect(conn.schema_cache.data_source_exists?(blank)).to be_falsey
+      end
+      expect([TestAppRecord.primary_key, TestAppRecord.table_exists?]).to match(["id", be_falsey])
+      strict("test_adapter_app")
+      expect([app_model.primary_key, app_model.column_names]).to eq(["id", %w[id body]])
+    ensure
+      conn.drop_collection("test_adapter_app", if_exists: true)
+    end
+
     it "a raw INSERT with a bare name in upper-case letters works, in and out of a transaction" do
       table = "test_adapter_raw_#{suffix}"
       strict(table)
@@ -123,6 +138,7 @@ RSpec.describe "the table name of an INSERT" do
     "INSERT INTO \"My Table\" (id) VALUES (1)" => "My Table",
     # Rails reads one whitespace character after INTO.
     "INSERT INTO \n Low_x (id) VALUES (1)" => nil,
+    "/* load into  staging */ INSERT INTO \"Notes\" (\"id\") VALUES (1)" => "Notes",
     "SELECT \"Id\" FROM t" => nil
   }.each do |sql, ref|
     it "is #{ref.inspect} in #{sql.inspect}" do
