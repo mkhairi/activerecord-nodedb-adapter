@@ -11,7 +11,8 @@ module NodeDB
   #   SocialNode.graph_path(from: "alice", to: "carol")
   #   SocialNode.graph_algo(:pagerank, damping: 0.85, iterations: 20)
   #
-  # A node id is a value such as a String or an Integer, or a record of this
+  # A node id is a value such as a String or an Integer. graph_insert_edge,
+  # graph_delete_edge, graph_traverse and graph_path also take a record of this
   # collection, which gives its `id`.
   #
   # The graph_* helpers work on the nodes and edges of the whole collection.
@@ -73,7 +74,7 @@ module NodeDB
             depth: depth,
             direction: direction
           )
-          graph_result(conn, sql + graph_label_clause(conn, types))
+          graph_result(conn, sql + graph_label_clause(conn, types), {"nodes" => []})
         end
 
         payload["nodes"].map { |n| n["id"] } - [from.to_s]
@@ -96,7 +97,7 @@ module NodeDB
 
         with_connection do |conn|
           sql = "GRAPH PATH IN #{table_name} FROM #{conn.quote(from)} TO #{conn.quote(to)} MAX_DEPTH #{max_depth}"
-          graph_result(conn, sql + graph_label_clause(conn, types))
+          graph_result(conn, sql + graph_label_clause(conn, types), [])
         end
       end
 
@@ -159,7 +160,7 @@ module NodeDB
       def graph_record_id(argument, record)
         model = record.class
         unless model.table_name == table_name
-          raise ArgumentError, "#{argument}: must be a record of #{table_name}, got a record of #{model.table_name}"
+          raise ArgumentError, "#{argument}: must be a record of #{table_name.inspect}, got a record of #{model.table_name.inspect}"
         end
         if model.composite_primary_key?
           raise ArgumentError, "#{argument}: cannot be a record with a composite primary key, got #{model.primary_key.inspect}"
@@ -186,8 +187,11 @@ module NodeDB
 
       # pgwire returns the result as JSON text. Native does the same for
       # GRAPH PATH, and returns a decoded Hash for GRAPH TRAVERSE.
-      def graph_result(conn, sql)
-        payload = NodeDB::Graph.silence_libpq_noise { conn.select_all(sql) }.first.fetch("result")
+      # No row, or a NULL cell, gives `empty`.
+      def graph_result(conn, sql, empty)
+        payload = NodeDB::Graph.silence_libpq_noise { conn.select_all(sql) }.first&.fetch("result")
+        return empty if payload.nil?
+
         payload.is_a?(String) ? JSON.parse(payload) : payload
       end
 

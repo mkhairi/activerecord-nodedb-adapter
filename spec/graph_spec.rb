@@ -202,6 +202,14 @@ RSpec.describe "NodeDB::Graph input checks", :integration do
         expect(model.graph_path(from: "a", to: "a", max_depth: 0)).to eq(["a"])
       end
 
+      it "returns [] for a path end with no edge in the collection" do
+        edges(%w[a b])
+        lone = "lone_#{SecureRandom.hex(4)}"
+
+        expect(model.graph_path(from: lone, to: "b")).to eq([])
+        expect(model.graph_path(from: "a", to: lone)).to eq([])
+      end
+
       it "raises for a nil or blank node id of graph_path" do
         [nil, "", " "].each do |bad|
           expect { model.graph_path(from: bad, to: "b") }.to raise_error(ArgumentError, /\Afrom:/)
@@ -256,7 +264,7 @@ RSpec.describe "NodeDB::Graph input checks", :integration do
         end
         conn.create_collection(foreign.table_name)
         bad = {
-          /a record of \S+_other/ => foreign.new(id: "a"),
+          /a record of "test_social_\h+", got a record of "\S+_other"/ => foreign.new(id: "a"),
           /composite primary key/ => composite.new(id: ["a", "n"]),
           /nil or blank/ => model.new
         }
@@ -334,6 +342,25 @@ RSpec.describe "NodeDB::Graph input checks", :integration do
 
         expect(payload["edges"].first["properties"]).to eq("cost" => "2.5")
       end
+    end
+  end
+end
+
+RSpec.describe "NodeDB::Graph results without a payload" do
+  let(:model) do
+    Class.new(ActiveRecord::Base) do
+      self.table_name = "social"
+      include NodeDB::Graph
+    end
+  end
+
+  it "returns [] for no row and for a NULL cell" do
+    [[], [{"result" => nil}]].each do |rows|
+      connection = double(select_all: rows, quote: "'a'")
+      allow(model).to receive(:with_connection).and_yield(connection)
+
+      expect(model.graph_path(from: "a", to: "b")).to eq([])
+      expect(model.graph_traverse(from: "a")).to eq([])
     end
   end
 end

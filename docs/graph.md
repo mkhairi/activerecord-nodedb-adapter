@@ -56,12 +56,14 @@ SocialNode.graph_delete_edge(from: "alice", to: "bob", type: "follows")
 `graph_insert_edge`, `graph_delete_edge`, `graph_traverse` and `graph_path`
 raise `ArgumentError` for a node id that is `nil` or blank. An edge type must
 be a non-blank String or Symbol. `depth:` and `max_depth:` must be
-non-negative Integers. A `weight` property that is a `BigDecimal` or a `Rational` is sent as a Float,
-and must be finite as a Float. NodeDB reads a text weight as 1.0.
+non-negative Integers. A `weight` property that is a `BigDecimal` or a
+`Rational` is sent as a Float, and must be finite as a Float. NodeDB reads a
+text weight as 1.0.
 
 ### Records as node ids
 
-The same four helpers take a record as a node id and send its `id`:
+The same four helpers take a record as a node id and send its `id`. The helper
+sends the value of the primary key of that class.
 
 ```ruby
 alice = SocialNode.find("alice")
@@ -85,8 +87,12 @@ search.
 
 The server limits `depth:` and `max_depth:` with the tenant quota
 `max_graph_depth`, 10 on a fresh server. A larger value raises
-`ActiveRecord::StatementInvalid`. The server also stops a walk at 100,000
-nodes (`max_visited`).
+`ActiveRecord::StatementInvalid`.
+
+The server also stops a walk at 100,000 nodes by default (`max_visited`).
+`graph_traverse` then returns the nodes it has, and `graph_path` returns `[]`.
+`graph_path` also returns `[]` when `from:` and `to:` differ and one of them
+has no edge in the collection.
 
 ### Load the records
 
