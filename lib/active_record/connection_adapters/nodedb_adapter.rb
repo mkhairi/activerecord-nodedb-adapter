@@ -706,3 +706,6 @@ ActiveRecord::Type.register(:geometry, ActiveRecord::ConnectionAdapters::Nodedb:
 # `attribute :x, :json` replaces the type of the column, so it needs the
 # adapter's type too.
 ActiveRecord::Type.register(:json, ActiveRecord::ConnectionAdapters::Nodedb::Type::Json, adapter: :nodedb)
+
+require_relative "nodedb/duplicate_columns"
+ActiveRecord::Base.extend(NodeDB::DuplicateColumns)

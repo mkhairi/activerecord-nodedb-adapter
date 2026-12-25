@@ -305,6 +305,46 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
       expect(key).to match(%r{\Aranked_rows/query-\h+-3-20260102030405})
     end
 
+    # Rails before 8.1.4 raises on loaded records when only some have a timestamp.
+    it "cache_version and cache_key give the size and the newest timestamp of its rows" do
+      relations = searches.values.map(&:first).map { |search| ->(scope) { search.call(scope, limit: 3) } }
+      relations << ->(scope) { scope.nearest_vector(query, limit: 3).eager_load(:kids) }
+      expect_versions = lambda do |version, scope = doc.all|
+        relations.each do |relation|
+          expect(relation.call(scope).cache_version(:seen_at)).to eq(version)
+          expect(relation.call(scope).cache_version("seen_at")).to eq(version)
+          expect(relation.call(scope).load.cache_version(:seen_at)).to eq(version)
+        end
+      end
+
+      doc.collection_cache_versioning = true
+      expect_versions.call("3")
+      conn.execute("UPDATE #{name} SET seen_at = '2025-01-02 03:04:05' WHERE id = 'a'")
+      conn.execute("UPDATE #{name} SET seen_at = '2026-01-02 03:04:05.123456' WHERE id = 'b'")
+      # Newer, and outside the limit.
+      conn.execute("UPDATE #{name} SET seen_at = '2027-01-02 03:04:05' WHERE id = 'd'")
+      expect_versions.call("3-20260102030405123456")
+      # These records have no timestamp attribute.
+      expect_versions.call("3-20260102030405123456", doc.select(:id))
+      expect_versions.call("0", doc.where(id: "nothing"))
+      expect_versions.call("0", doc.none)
+
+      doc.collection_cache_versioning = false
+      relations.each do |relation|
+        expect(relation.call(doc.all).cache_key(:seen_at)).to match(%r{\Aranked_rows/query-\h+-3-20260102030405123456\z})
+      end
+    end
+
+    it "computes a cache_version after includes with a condition on the joined table" do
+      doc.collection_cache_versioning = true
+      conn.execute("UPDATE #{name} SET seen_at = '2026-01-02 03:04:05' WHERE id = 'b'")
+      relation = -> { doc.nearest_vector(query, limit: 3).includes(:kids).references(:kids).where(kid.arel_table[:doc_id].eq("b")) }
+
+      expect(relation.call.map(&:id)).to eq(%w[b])
+      expect(relation.call.cache_version(:seen_at)).to eq("1-20260102030405000000")
+      expect(relation.call.load.cache_version(:seen_at)).to eq("1-20260102030405000000")
+    end
+
     it "pick reads a raw column of the best row, with the limit of the search" do
       each_search do |_, search|
         picked = nil
@@ -392,6 +432,12 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
         expect(record.attributes.keys).to contain_exactly("id", "body", "nodedb_search_#{reader.to_s.split("_").last}")
           .or contain_exactly("body", "nodedb_search_#{reader.to_s.split("_").last}")
         expect(record.public_send(reader)).to be_a(Float)
+      end
+    end
+
+    it "loads after a later select(:id), which repeats the id column" do
+      each_search do |label, search, ids|
+        expect(search.call(doc.all).select(:id).map(&:id)).to eq(ids), label
       end
     end
 

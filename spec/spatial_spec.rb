@@ -57,6 +57,43 @@ RSpec.describe NodeDB::Spatial, :integration do
         end
       end
 
+      describe "writes of a geometry" do
+        def stored(id) = JSON.parse(model.find(id).geom)
+
+        {
+          "Symbol keys" => {type: "Point", coordinates: [7.25, 2.5]},
+          "String keys" => {"type" => "Point", "coordinates" => [7.25, 2.5]}
+        }.each do |label, point|
+          it "stores a Hash with #{label} as GeoJSON" do
+            place = model.create!(id: "hash", geom: point)
+            expect(JSON.parse(place.geom)).to eq("type" => "Point", "coordinates" => [7.25, 2.5])
+            expect(place.reload.geom).to be_a(String)
+            expect(stored("hash")).to eq("type" => "Point", "coordinates" => [7.25, 2.5])
+            expect(model.within_distance(lat: 2.5, lon: 7.25, meters: 1000).map(&:id)).to eq(["hash"])
+          end
+
+          it "updates to a Hash with #{label}" do
+            place = model.find("near")
+            place.geom = point
+            expect(place.geom).to eq('{"type":"Point","coordinates":[7.25,2.5]}')
+            place.save!
+            expect(stored("near")).to eq("type" => "Point", "coordinates" => [7.25, 2.5])
+            place.update!(geom: point.merge(point.keys.last => [8.5, 4.25]))
+            expect(stored("near")).to eq("type" => "Point", "coordinates" => [8.5, 4.25])
+            expect(model.within_distance(lat: 4.25, lon: 8.5, meters: 1000).map(&:id)).to eq(["near"])
+          end
+        end
+
+        it "takes WKT, GeoJSON text and nil" do
+          ["POINT(7.25 2.5)", '{"type":"Point","coordinates":[7.25,2.5]}'].each_with_index do |text, i|
+            place = model.create!(id: "text#{i}", geom: text)
+            expect(place.geom).to eq(text)
+            expect(stored("text#{i}")).to eq("type" => "Point", "coordinates" => [7.25, 2.5])
+          end
+          expect(model.create!(id: "nil", geom: nil).reload.geom).to be_nil
+        end
+      end
+
       describe "order_by_distance" do
         let(:ordered) { model.order_by_distance(lat: 1.5, lon: 3.1) }
 

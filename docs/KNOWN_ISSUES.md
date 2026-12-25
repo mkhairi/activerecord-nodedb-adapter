@@ -227,6 +227,31 @@ You write idiomatic AR; the adapter swallows the workaround:
   DISTINCT over a spatial filter. Use `.pluck(:id).size`. After a filter,
   `ids`, `pluck` and `count` also raise on `order_by_distance`.
   [spatial.md](spatial.md#limits) lists the other limits.
+- **A join of a collection to itself** — NodeDB returns the columns of both
+  sides for `"t".*`, on every build, unless the collection is schemaless. The
+  adapter raises `ArgumentError` when a record load has the whole column list
+  twice, or one column name twice with different values. For
+  `Node.joins(:parent)`, select the columns by name, use `preload` or
+  `eager_load`, or set `self.enumerate_columns_in_select_statements = true` on
+  the model. Do not set it on a model of a schemaless collection: it leaves
+  out the fields that the model does not declare.
+- **Joins on builds before `9d7f4d910`, released 0.7.2 included** — a join of
+  a collection to itself can return wrong rows, without an error. The same
+  query can be right on one collection or connection and wrong on another:
+  - `eager_load`, columns by name, `ids` and `pluck` can return NULL ids and
+    values. `count` was right in each test.
+  - `"t".*` with an added column can load wrong records and not raise. With an
+    expression, such as `select("nodes.*, 1 AS extra")`, the ids and values are
+    NULL. With a column of the parent, the records hold the ids of the parents,
+    so a write goes to the parent row.
+  - `delete_all`, and `update_all` with a limit, can change no row. They
+    changed no wrong row in the tests.
+  - `preload` reads the right rows.
+
+  A join with `distinct` or with an added computed column returns NULL in the
+  extra columns, and a record load then raises. Select the columns by name for
+  a join of two collections. `9d7f4d910` returns the right rows for all of
+  these, except that `"t".*` still holds both sides.
 - **Native connections run without prepared statements** — the native
   shim has no `prepare`.
 - **`joins(...).update_all` raises** — on AR 8.1 it emits
