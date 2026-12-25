@@ -25,7 +25,16 @@ module NodeDB
       # The IN clause gets the bare collection name. A double-quoted name
       # reaches the same edge store. `SHOW GRAPH STATS` differs: it takes
       # only a single-quoted name.
+      #
+      # A nil or blank `from` or `to` raises ArgumentError. So does a `type`
+      # that is not a non-blank String or Symbol. A BigDecimal or Rational
+      # `weight` property goes out as a Float, and raises ArgumentError when
+      # that Float is not finite.
       def graph_insert_edge(from:, to:, type:, properties: {})
+        graph_name!(:from, from)
+        graph_name!(:to, to)
+        graph_type!(type)
+        properties = graph_properties(properties)
         with_connection do |conn|
           sql = NodeDB::SQL::Graph.insert_edge(
             in_collection: table_name,
@@ -42,6 +51,11 @@ module NodeDB
       # `depth` hops. NodeDB emits a JSON object with `nodes`/`edges` keys.
       # The starting node (`from`) is filtered out.
       def graph_traverse(from:, depth: 1, direction: :both)
+        graph_name!(:from, from)
+        unless depth.is_a?(Integer) && !depth.negative?
+          raise ArgumentError, "depth: must be a non-negative Integer, got #{depth.inspect}"
+        end
+
         raw = with_connection do |conn|
           sql = NodeDB::SQL::Graph.traverse(
             in_collection: table_name,
@@ -66,6 +80,9 @@ module NodeDB
       end
 
       def graph_delete_edge(from:, to:, type:)
+        graph_name!(:from, from)
+        graph_name!(:to, to)
+        graph_type!(type)
         with_connection do |conn|
           sql = NodeDB::SQL::Graph.delete_edge(
             in_collection: table_name,
@@ -98,6 +115,34 @@ module NodeDB
             verbose: verbose,
             as_of: as_of
           )
+        end
+      end
+
+      private
+
+      # NodeDB reads the quoted form of nil, `NULL`, as a name.
+      def graph_name!(argument, value)
+        raise ArgumentError, "#{argument}: must not be nil or blank" if value.blank?
+      end
+
+      def graph_type!(type)
+        return if (type.is_a?(String) || type.is_a?(Symbol)) && !type.blank?
+
+        raise ArgumentError, "type: must be a non-blank String or Symbol, got #{type.inspect}"
+      end
+
+      # A BigDecimal and a Rational encode as JSON text, and NodeDB reads a
+      # text weight as 1.0.
+      def graph_properties(properties)
+        return properties unless properties.is_a?(Hash)
+
+        properties.to_h do |key, value|
+          next [key, value] if key.to_s != "weight" || !(value.is_a?(BigDecimal) || value.is_a?(Rational))
+
+          number = value.to_f
+          raise ArgumentError, "weight must be finite, got #{value.inspect}" unless number.finite?
+
+          [key, number]
         end
       end
     end

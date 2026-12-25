@@ -9,12 +9,15 @@ module ActiveRecord
         # that is not valid JSON reads back as the raw String, not nil. An
         # assigned String holding JSON is parsed.
         class Json < ActiveRecord::Type::Json
+          # The result is never the raw value itself. Rails compares the two
+          # to find an in-place change. The native transport sends decoded
+          # Ruby objects.
           def deserialize(value)
-            return value unless value.is_a?(::String)
+            return value.deep_dup unless value.is_a?(::String)
 
             ::JSON.parse(value)
           rescue ::JSON::ParserError
-            value
+            value.dup
           end
 
           def cast(value)

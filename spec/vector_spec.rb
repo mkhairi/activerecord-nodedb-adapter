@@ -290,3 +290,75 @@ RSpec.describe NodeDB::Vector, :integration do
     conn.drop_collection(other, if_exists: true)
   end
 end
+
+RSpec.describe "In-place changes of a VECTOR column", :integration do
+  let(:conn) { ActiveRecord::Base.connection }
+  let(:name) { "test_adapter_vec_#{SecureRandom.hex(4)}" }
+  let(:model) do
+    tname = name
+    Class.new(ActiveRecord::Base) do
+      self.table_name = tname
+      def self.name = "TestVectorInPlace"
+    end
+  end
+
+  before { conn.execute("CREATE COLLECTION #{name} (id TEXT PRIMARY KEY, embedding VECTOR(3)) WITH (engine='document_strict')") }
+  after { conn.drop_collection(name, if_exists: true) }
+
+  %w[pg native].each do |transport|
+    context "over #{transport}" do
+      before(:all) do
+        next unless NODEDB_AVAILABLE
+
+        NodedbHelper.connect!
+        next if transport == "pg"
+
+        config = ActiveRecord::Base.connection_db_config.configuration_hash
+        ActiveRecord::Base.establish_connection(config.merge(transport: "native", port: NodedbHelper::NATIVE_PORT))
+      end
+
+      after(:all) { NodedbHelper.connect! if NODEDB_AVAILABLE }
+
+      it "saves an element changed on a loaded record" do
+        model.create!(id: "a", embedding: [0.1, 1e-7, 1])
+        record = model.find("a")
+        expect([record.embedding.size, record.changed?]).to eq([3, false])
+
+        record.embedding[0] = 9.0
+        record.save!
+
+        expect(model.find("a").embedding[0]).to eq(9.0)
+      end
+
+      it "saves an element changed after create!" do
+        record = model.create!(id: "a", embedding: [0.1, 1e-7, 1])
+        expect([record.embedding.size, record.changed?]).to eq([3, false])
+
+        record.embedding[0] = 9.0
+        record.save!
+        expect(model.find("a").embedding[0]).to eq(9.0)
+
+        record.embedding[0] = 7.0
+        record.save!
+        expect(model.find("a").embedding[0]).to eq(7.0)
+      end
+
+      it "rejects a search_vector column that is not a plain name" do
+        searcher = model.tap { |m| m.include(NodeDB::Vector) }
+
+        ["body title", "a-b"].each do |column|
+          expect { searcher.search_vector(column, [1.0, 2.0, 3.0]) }.to raise_error(ArgumentError, /plain column name/)
+        end
+      end
+
+      it "rejects a search_vector limit that is not a positive Integer" do
+        searcher = model.tap { |m| m.include(NodeDB::Vector) }
+
+        [nil, "5", 0].each do |limit|
+          expect { searcher.search_vector(:embedding, [1.0, 2.0, 3.0], limit: limit) }
+            .to raise_error(ArgumentError, /limit:/)
+        end
+      end
+    end
+  end
+end

@@ -34,7 +34,7 @@ module ActiveRecord
           def cast(value)
             case value
             when nil then nil
-            when Data then value.values
+            when Data then value.values.dup
             when Array then finite_floats(value)
             when String then (value.valid_encoding? && value.strip.empty?) ? nil : finite_floats(parse(value))
             else raise ArgumentError, "cannot cast #{value.class} to a vector"
@@ -49,12 +49,18 @@ module ActiveRecord
           # The native transport sends decoded Ruby objects.
           def deserialize(value)
             case value
-            when Data then value.values
+            when Data then value.values.dup
             when String then JSON.parse(value.tr("{}", "[]")).map(&:to_f)
             when Array then value.map(&:to_f)
             end
           rescue JSON::ParserError, NoMethodError, ArgumentError, EncodingError
             nil
+          end
+
+          # NodeDB's text of a number differs from Ruby's, so compare the
+          # numbers, not the text.
+          def changed_in_place?(raw_old_value, new_value)
+            deserialize(raw_old_value) != new_value
           end
 
           def serialize(value)

@@ -107,3 +107,113 @@ RSpec.describe NodeDB::Graph, :integration do
     expect(knows["edge_count"].to_i).to eq(2)
   end
 end
+
+RSpec.describe "NodeDB::Graph input checks", :integration do
+  let(:conn) { ActiveRecord::Base.connection }
+  let(:name) { "test_social_#{SecureRandom.hex(4)}" }
+  let(:model) do
+    tname = name
+    Class.new(ActiveRecord::Base) do
+      self.table_name = tname
+      def self.name = "TestSocialInput"
+      include NodeDB::Graph
+    end
+  end
+
+  before { conn.create_collection(name) }
+  after { conn.drop_collection(name, if_exists: true) }
+
+  def path(from, to)
+    sql = "GRAPH PATH IN #{name} FROM '#{from}' TO '#{to}' MAX_DEPTH 5"
+    result = NodeDB::Graph.silence_libpq_noise { conn.select_all(sql) }
+    JSON.parse(result.first.fetch("result"))
+  end
+
+  %w[pg native].each do |transport|
+    context "over #{transport}" do
+      before(:all) do
+        next unless NODEDB_AVAILABLE
+
+        NodedbHelper.connect!
+        next if transport == "pg"
+
+        config = ActiveRecord::Base.connection_db_config.configuration_hash
+        ActiveRecord::Base.establish_connection(config.merge(transport: "native", port: NodedbHelper::NATIVE_PORT))
+      end
+
+      after(:all) { NodedbHelper.connect! if NODEDB_AVAILABLE }
+
+      it "raises for a nil or blank node id or type" do
+        [nil, "", "  "].each do |bad|
+          %i[graph_insert_edge graph_delete_edge].each do |helper|
+            %i[from to type].each do |argument|
+              args = {from: "a", to: "b", type: "l"}.merge(argument => bad)
+              expect { model.public_send(helper, **args) }.to raise_error(ArgumentError, /\A#{argument}:/)
+            end
+          end
+          expect { model.graph_traverse(from: bad) }.to raise_error(ArgumentError, /\Afrom:/)
+        end
+        expect(model.graph_stats.sum { |row| row["edge_count"].to_i }).to eq(0)
+      end
+
+      it "takes Integer node ids" do
+        model.graph_insert_edge(from: 1, to: 2, type: "l")
+
+        expect(model.graph_traverse(from: 1)).to eq(["2"])
+
+        model.graph_delete_edge(from: 1, to: 2, type: "l")
+        expect(model.graph_traverse(from: 1)).to eq([])
+      end
+
+      it "raises for a depth that is not a non-negative Integer" do
+        [nil, "abc", "2", 1.5, -1].each do |depth|
+          expect { model.graph_traverse(from: "a", depth: depth) }.to raise_error(ArgumentError, /depth:/)
+        end
+        expect(model.graph_traverse(from: "a", depth: 0)).to eq([])
+      end
+
+      # NodeDB reads a text weight as 1.0. The direct edge costs 1.5 and the
+      # two hops cost 1.2, so one misread weight gives the direct path.
+      {"BigDecimal" => ->(text) { BigDecimal(text) }, "Rational" => ->(text) { Rational(text) }}.each do |label, number|
+        it "sends a #{label} weight as a number for a String key and a Symbol key" do
+          direct = {"weight" => number.call("1.5")}
+          hop = {weight: number.call("0.6")}
+          model.graph_insert_edge(from: "a", to: "c", type: "l", properties: direct)
+          model.graph_insert_edge(from: "a", to: "b", type: "l", properties: hop)
+          model.graph_insert_edge(from: "b", to: "c", type: :l, properties: hop)
+
+          expect(path("a", "c")).to eq(%w[a b c])
+          expect([direct, hop]).to eq([{"weight" => number.call("1.5")}, {weight: number.call("0.6")}])
+        end
+      end
+
+      it "raises for a weight that is not a finite Float" do
+        [BigDecimal("NaN"), BigDecimal("Infinity"), BigDecimal("-Infinity"), BigDecimal("1e400"), Rational(10**400)]
+          .each do |weight|
+            expect { model.graph_insert_edge(from: "a", to: "b", type: "l", properties: {weight: weight}) }
+              .to raise_error(ArgumentError, /\Aweight must be finite, got /)
+          end
+        expect(model.graph_stats.sum { |row| row["edge_count"].to_i }).to eq(0)
+      end
+
+      it "raises for an edge type that is not a String or a Symbol" do
+        [1, 1.5, true, ["l"], :""].each do |type|
+          %i[graph_insert_edge graph_delete_edge].each do |helper|
+            expect { model.public_send(helper, from: "a", to: "b", type: type) }
+              .to raise_error(ArgumentError, /\Atype:/)
+          end
+        end
+        expect(model.graph_stats.sum { |row| row["edge_count"].to_i }).to eq(0)
+      end
+
+      it "leaves a BigDecimal property other than weight as it is" do
+        model.graph_insert_edge(from: "a", to: "b", type: "l", properties: {cost: BigDecimal("2.5")})
+        sql = "GRAPH TRAVERSE IN #{name} FROM 'a' DEPTH 1 DIRECTION out"
+        payload = NodeDB::Graph.silence_libpq_noise { conn.select_all(sql) }.first.fetch("result")
+        payload = JSON.parse(payload) if payload.is_a?(String)
+
+        expect(payload["edges"].first["properties"]).to eq("cost" => "2.5")
+      end
+    end
+  end
+end
