@@ -33,6 +33,11 @@ module NodeDB
       # SEARCH takes no WHERE clause.
       def search_vector(column, embedding, limit: 10, filter: nil)
         relation = NodeDB::RowScope.check(all, :search_vector, limit_argument: true)
+        # The column goes into the SQL without quotes.
+        unless /\A[A-Za-z_]\w*\z/.match?(column.to_s)
+          raise ArgumentError, "column must be a plain column name, got #{column.inspect}"
+        end
+        limit = NodeDB::SearchScore.limit!(limit)
         # Also checks the embedding for the SELECT below.
         search = NodeDB::SQL::Vector.search(
           table: quoted_table_name,
@@ -47,7 +52,7 @@ module NodeDB
           # ORDER BY and LIMIT.
           relation = relation.where(Arel.sql("(#{filter})")) if filter
           NodeDB::RowScope.select_all(
-            relation.reorder(Arel.sql(distance)).limit(limit.to_i), "*, #{distance} AS distance"
+            relation.reorder(Arel.sql(distance)).limit(limit), "*, #{distance} AS distance"
           )
         else
           with_connection { |conn| conn.select_all(search) }

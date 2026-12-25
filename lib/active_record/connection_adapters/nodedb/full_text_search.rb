@@ -31,12 +31,17 @@ module NodeDB
 
       def fts_search(query, column: _fts_columns.keys.first, limit: 20, fuzzy: false)
         relation = NodeDB::RowScope.check(all, :fts_search, limit_argument: true)
+        # The column goes into the SQL without quotes.
+        unless /\A[A-Za-z_]\w*\z/.match?(column.to_s)
+          raise ArgumentError, "column: must be a plain column name, got #{column.inspect}"
+        end
+        limit = NodeDB::SearchScore.limit!(limit)
         quoted_q = with_connection { |conn| conn.quote(query) }
         fuzzy_opts = fuzzy ? ", fuzzy => true" : ""
 
         # text_match() filters server-side, so just project the id.
         hits = relation.where(Arel.sql("text_match(#{column}, #{quoted_q}#{fuzzy_opts})"))
-          .limit(limit.to_i)
+          .limit(limit)
 
         NodeDB::RowScope.select_all(hits, "id").map { |row| {"id" => row["id"]} }
       end

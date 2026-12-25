@@ -545,8 +545,9 @@ yourself there.
 
 Columns declared `VECTOR(n)`, `GEOMETRY` or `JSON` cast automatically from
 the schema: a vector reads as `Array<Float>`, and in-place edits to a JSON
-value are saved. Declare an attribute only for a column NodeDB does not
-declare, such as a field of a schemaless collection. On a schemaless
+value are saved. Declare an attribute for a column NodeDB does not declare,
+such as a field of a schemaless collection. An `attribute :name, :json`
+declaration casts the same way as a `JSON` column. On a schemaless
 collection the adapter writes every declared attribute, so do not declare
 one there that is meant to stay unsaved:
 

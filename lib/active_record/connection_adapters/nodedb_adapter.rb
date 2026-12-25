@@ -685,3 +685,6 @@ end
 ActiveRecord::Type.register(:vector, ActiveRecord::ConnectionAdapters::Nodedb::Type::Vector, adapter: :nodedb)
 ActiveRecord::Type.register(:sparse_vector, ActiveRecord::ConnectionAdapters::Nodedb::Type::SparseVector, adapter: :nodedb)
 ActiveRecord::Type.register(:geometry, ActiveRecord::ConnectionAdapters::Nodedb::Type::Geometry, adapter: :nodedb)
+# `attribute :x, :json` replaces the type of the column, so it needs the
+# adapter's type too.
+ActiveRecord::Type.register(:json, ActiveRecord::ConnectionAdapters::Nodedb::Type::Json, adapter: :nodedb)

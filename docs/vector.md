@@ -66,6 +66,9 @@ schemaless collection, NodeDB's `SEARCH ... USING VECTOR()` result also
 carries the document's other fields. The hashes leave them out. Look up
 content with a follow-up query when needed.
 
+`search_vector` and `fts_search` accept only a plain column name.
+`limit:` must be a positive Integer.
+
 ### Scopes
 
 `search_vector` applies the conditions of the scope it is called on: `where`,

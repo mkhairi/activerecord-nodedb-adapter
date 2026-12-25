@@ -46,6 +46,10 @@ conn.select_all("SELECT id, geom, label FROM places").to_a
 Each helper returns a relation. `column:` names the geometry column and
 defaults to `:geom`.
 
+The coordinates, `meters:` and the box values must be finite numbers. A
+numeric String such as `"3.1"` works. `as:` must be a bare identifier. Any
+other value raises `ArgumentError`.
+
 ```ruby
 Place.within_distance(lat: 40.75, lon: -73.98, meters: 1000)
 Place.order_by_distance(lat: 40.75, lon: -73.98).limit(10)

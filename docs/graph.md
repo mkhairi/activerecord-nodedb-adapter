@@ -45,6 +45,12 @@ SocialNode.graph_algo(:sssp, from: "alice")    # hop distance from one node
 SocialNode.graph_delete_edge(from: "alice", to: "bob", type: "follows")
 ```
 
+`graph_insert_edge`, `graph_delete_edge` and `graph_traverse` raise
+`ArgumentError` for a node id that is `nil` or blank. An edge type must be
+a non-blank String or Symbol. `depth:` must be a non-negative Integer. A
+`weight` property that is a `BigDecimal` or a `Rational` is sent as a Float,
+and must be finite as a Float. NodeDB reads a text weight as 1.0.
+
 The `graph_*` helpers work on the nodes and edges of the whole collection.
 They cannot apply a row scope, so `SocialNode.where(tenant_id: 1).graph_traverse(...)`
 returns nodes of every tenant. A `default_scope` is ignored too.

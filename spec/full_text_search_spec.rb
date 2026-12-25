@@ -121,3 +121,41 @@ RSpec.describe NodeDB::FullTextSearch, :integration do
     conn.drop_collection(other, if_exists: true)
   end
 end
+
+RSpec.describe "fts_search input checks", :integration do
+  let(:model) do
+    Class.new(ActiveRecord::Base) do
+      self.table_name = "test_posts_input"
+      def self.name = "TestPostInput"
+      include NodeDB::FullTextSearch
+    end
+  end
+
+  %w[pg native].each do |transport|
+    context "over #{transport}" do
+      before(:all) do
+        next unless NODEDB_AVAILABLE
+
+        NodedbHelper.connect!
+        next if transport == "pg"
+
+        config = ActiveRecord::Base.connection_db_config.configuration_hash
+        ActiveRecord::Base.establish_connection(config.merge(transport: "native", port: NodedbHelper::NATIVE_PORT))
+      end
+
+      after(:all) { NodedbHelper.connect! if NODEDB_AVAILABLE }
+
+      it "rejects a column that is not a plain name" do
+        ["body title", "a-b"].each do |column|
+          expect { model.fts_search("neural", column: column) }.to raise_error(ArgumentError, /plain column name/)
+        end
+      end
+
+      it "rejects a limit that is not a positive Integer" do
+        [nil, "5", 0].each do |limit|
+          expect { model.fts_search("neural", column: :body, limit: limit) }.to raise_error(ArgumentError, /limit:/)
+        end
+      end
+    end
+  end
+end

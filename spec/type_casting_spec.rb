@@ -119,12 +119,129 @@ RSpec.describe "NodeDB type casting (no daemon)" do
       expect(json.deserialize("not json")).to eq("not json")
     end
 
+    # The native transport sends a stored value already decoded.
+    it "detects in-place edits of a decoded value" do
+      raw = {"a" => [1]}
+      v = json.deserialize(raw)
+      v["a"] << 2
+
+      expect([raw, json.changed_in_place?(raw, v)]).to eq([{"a" => [1]}, true])
+    end
+
+    it "detects in-place edits of unparseable stored text" do
+      raw = +"not json"
+      v = json.deserialize(raw)
+      v << "!"
+
+      expect([raw, json.changed_in_place?(raw, v)]).to eq(["not json", true])
+    end
+
     it "parses an assigned JSON string" do
       expect(json.cast('{"x":1}')).to eq({"x" => 1})
     end
 
     it "encodes a plain String on write" do
       expect(json.serialize("hello")).to eq("\"hello\"")
+    end
+  end
+end
+
+RSpec.describe "In-place changes of a JSON column", :integration do
+  let(:conn) { ActiveRecord::Base.connection }
+  let(:name) { "test_adapter_json_#{SecureRandom.hex(4)}" }
+  let(:model) do
+    tname = name
+    Class.new(ActiveRecord::Base) do
+      self.table_name = tname
+      def self.name = "TestJsonInPlace"
+      store_accessor :payload, :colour
+    end
+  end
+
+  after { conn.drop_collection(name, if_exists: true) }
+
+  %w[pg native].each do |transport|
+    context "over #{transport}" do
+      before(:all) do
+        next unless NODEDB_AVAILABLE
+
+        NodedbHelper.connect!
+        next if transport == "pg"
+
+        config = ActiveRecord::Base.connection_db_config.configuration_hash
+        ActiveRecord::Base.establish_connection(config.merge(transport: "native", port: NodedbHelper::NATIVE_PORT))
+      end
+
+      after(:all) { NodedbHelper.connect! if NODEDB_AVAILABLE }
+
+      it "saves a nested Hash key, an Array push and a store_accessor write" do
+        conn.execute("CREATE COLLECTION #{name} (id TEXT PRIMARY KEY, payload JSON) WITH (engine='document_strict')")
+        model.create!(id: "a", payload: {"h" => {"k" => 1}, "list" => [1]})
+        expected = {"h" => {"k" => 1}, "list" => [1]}
+
+        record = model.find("a")
+        expect([record.payload, record.changed?]).to eq([expected, false])
+
+        record.payload["h"]["k"] = 2
+        record.save!
+        expected["h"]["k"] = 2
+        expect(model.find("a").payload).to eq(expected)
+
+        record = model.find("a")
+        record.payload["list"] << 2
+        record.save!
+        expected["list"] << 2
+        expect(model.find("a").payload).to eq(expected)
+
+        record = model.find("a")
+        record.colour = "red"
+        record.save!
+        expect(model.find("a").payload).to eq(expected.merge("colour" => "red"))
+      end
+
+      it "saves an in-place change of a declared :json attribute on a strict column" do
+        conn.execute("CREATE COLLECTION #{name} (id TEXT PRIMARY KEY, payload JSON) WITH (engine='document_strict')")
+        model.attribute :payload, :json
+        model.create!(id: "a", payload: {"h" => {"k" => 1}})
+
+        record = model.find("a")
+        record.payload["h"]["k"] = 2
+        record.save!
+
+        expect(model.find("a").payload).to eq("h" => {"k" => 2})
+      end
+
+      it "saves an in-place change of a declared :json attribute on a schemaless collection" do
+        conn.create_collection(name)
+        model.primary_key = "id"
+        model.attribute :id, :string
+        model.attribute :payload, :json
+        record = model.create!(id: "a", payload: {"h" => {"k" => 1}})
+
+        record.payload["h"]["k"] = 2
+        record.save!
+        record = model.find("a")
+        expect([record.payload, record.changed?]).to eq([{"h" => {"k" => 2}}, false])
+
+        record.payload["h"]["k"] = 3
+        record.save!
+        expect(model.find("a").payload).to eq("h" => {"k" => 3})
+      end
+
+      it "reads unparseable stored text of a declared :json attribute as the String" do
+        conn.create_collection(name)
+        model.primary_key = "id"
+        model.attribute :id, :string
+        model.attribute :payload, :json
+        conn.execute("INSERT INTO #{name} (id, payload) VALUES ('a', 'not json')")
+
+        record = model.find("a")
+        expect([record.payload, record.changed?]).to eq(["not json", false])
+
+        record.payload << "!"
+        record.save!
+        expect(model.find("a").payload).to eq("not json!")
+      end
     end
   end
 end

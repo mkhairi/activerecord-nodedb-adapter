@@ -19,6 +19,44 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   login that cannot list policies gets a comment that the server did not list
   them. Before, the dump left policies out without a word.
 
+### Changed
+
+- **Breaking**: `search_vector` and `fts_search` accept only a plain column name.
+- **Breaking**: `limit:` of `search_vector` and `fts_search` must be a positive
+  Integer. A String such as `"10"`, `nil` or `0` raises `ArgumentError`.
+  Convert a request parameter with `Integer()` first.
+- **Breaking**: `graph_insert_edge`, `graph_delete_edge` and `graph_traverse`
+  raise `ArgumentError` for a `nil` or blank node id. Before, `nil` named a
+  node `NULL`.
+- **Breaking**: the edge type of `graph_insert_edge` and `graph_delete_edge`
+  must be a non-blank String or Symbol. Before, `nil` named a type `NULL`.
+- **Breaking**: `graph_insert_edge` raises `ArgumentError` for a `BigDecimal`
+  or `Rational` `weight` that is not finite as a Float.
+- **Breaking**: `graph_traverse` raises `ArgumentError` for a `depth` that is
+  not a non-negative Integer. A String such as `"2"` raises too. Before, `nil`
+  returned `[]`.
+- **Breaking**: the spatial helpers raise `ArgumentError` for a coordinate,
+  distance or box value that is not a finite number, and for an `as:` that is
+  not a bare identifier. Before, `nil` and `""` became 0.0, and `"3.1abc"`
+  became 3.1.
+- **Breaking**: `attribute :name, :json` uses the adapter's JSON type, as a
+  `JSON` column does. An assigned String that holds JSON is parsed. Before, it
+  was stored as a JSON string. Stored text that is not valid JSON reads as the
+  String. Before, it read as `nil`.
+
+### Fixed
+
+- An in-place change of a JSON column is saved over the native transport. This
+  covers a nested Hash key, an Array `<<` and a `store_accessor` write. Before,
+  `save!` sent no UPDATE and raised nothing. It also covers a column that the
+  model declares with `attribute :name, :json`.
+- An in-place change of a vector element is saved. Before, `save!` sent no
+  UPDATE on both transports.
+- A `BigDecimal` or `Rational` `weight` of `graph_insert_edge` is stored as a
+  number. Before, NodeDB read it as 1.0, and `GRAPH PATH` took the wrong path.
+  An edge stored earlier keeps the text weight. Insert an edge again to store
+  its weight as a number.
+
 ## [0.1.0.alpha.34] — 2026-12-25
 
 Tracks NodeDB upstream 0.7.2 at `9d7f4d910`. Requires NodeDB upstream

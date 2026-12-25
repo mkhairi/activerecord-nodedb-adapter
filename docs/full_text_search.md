@@ -42,6 +42,9 @@ ids = Post.fts_search("machine learning").map { |r| r["id"] }
 Post.where(id: ids)
 ```
 
+`search_vector` and `fts_search` accept only a plain column name.
+`limit:` must be a positive Integer.
+
 ## Scopes
 
 `fts_search` applies the scope it is called on: `where`, `none`, a
