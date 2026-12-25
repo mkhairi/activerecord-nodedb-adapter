@@ -204,8 +204,8 @@ RSpec.shared_examples "a ranked search" do
     expect { relation.maximum(:id) }.to raise_error(ArgumentError, /compute maximum/)
     expect { relation.sum(:tenant) }.to raise_error(ArgumentError, /compute sum/)
     expect { relation.group(:tenant) }.to raise_error(ArgumentError, /cannot group/)
-    expect { relation.unscope(:order) }.to raise_error(ArgumentError, /order/)
-    expect { relation.except(:order) }.to raise_error(ArgumentError, /order/)
+    expect { relation.unscope(:order).to_a }.to raise_error(ArgumentError, /order/)
+    expect { relation.except(:order).update_all(body: "x") }.to raise_error(ArgumentError, /order/)
     expect { relation.distinct.pluck(:tenant) }.to raise_error(ArgumentError, /pluck distinct/)
     expect(relation.count(:body)).to eq(2)
   end
@@ -214,6 +214,31 @@ RSpec.shared_examples "a ranked search" do
     expect { search(doc.all).offset(1) }.to raise_error(ArgumentError, /offset/)
     expect { search(doc.all).reorder(:id) }.to raise_error(ArgumentError, /order/)
     expect { search(doc.all).find_each { nil } }.to raise_error(ArgumentError, /batches/)
+  end
+
+  # Rails calls except(:order) on the scope of an association.
+  it "is the scope of a has_many, which preload reads too" do
+    find = method(:search)
+    doc.has_many :peers, -> { find.call(self) }, class_name: "RankedDoc", primary_key: :tenant, foreign_key: :tenant
+    expected = {"a" => search(doc.where(tenant: "t1")).ids, "b" => search(doc.where(tenant: "t2")).ids}
+
+    expect(expected.values).to all(be_any)
+    expected.each do |id, ids|
+      expect(doc.find(id).peers.map(&:id)).to eq(ids)
+      expect(doc.find(id).peers.count).to eq(ids.size)
+    end
+    owners = doc.where(id: %w[a b]).preload(:peers).to_a
+    expect(owners.to_h { |owner| [owner.id, owner.peers.map(&:id)] }).to eq(expected)
+  end
+
+  it "raises for only(:where, :limit) and a merge into an ordered or offset relation, and writes nothing" do
+    relation = -> { search(doc.all, limit: 2) }
+
+    [relation.call.only(:where, :limit), doc.order(:id).merge(relation.call), doc.offset(1).merge(relation.call)].each do |other|
+      expect { other.to_a }.to raise_error(ArgumentError, /order|offset/)
+      expect { other.update_all(body: "x") }.to raise_error(ArgumentError, /order|offset/)
+    end
+    expect(doc.where(body: "x").count).to eq(0)
   end
 
   it "raises for a limit that is not a positive Integer" do

@@ -67,6 +67,7 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
         t.text :title
         t.text :body
         t.text :mark
+        t.timestamp :seen_at
         t.vector :embedding, dim: 3
       end
       conn.create_collection(kids_name, engine: :document_strict, id: false) do |t|
@@ -165,7 +166,7 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
       end
     end
 
-    it "raises for a call that would read or write other rows" do
+    it "raises for a call that reads or writes other rows" do
       each_search do |_, search|
         relation = search.call(doc.all, limit: 2)
 
@@ -176,8 +177,9 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
           /compute average/ => -> { relation.average(:title) },
           /pluck distinct/ => -> { relation.distinct.pluck(:tenant) },
           /cannot group/ => -> { relation.group(:tenant) },
-          /change its order/ => -> { relation.unscope(:order) },
-          /order or run in batches/ => -> { relation.except(:order) },
+          /change its order/ => -> { relation.unscope(:order).to_a },
+          /order or run in batches/ => -> { relation.except(:order).update_all(mark: "x") },
+          /count distinct/ => -> { relation.count("DISTINCT tenant") },
           /in batches/ => -> { relation.find_each { nil } },
           /offset/ => -> { relation.offset(1) },
           /order of the scope/ => -> { search.call(doc.order(:id)) }
@@ -187,6 +189,67 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
         expect { relation.reverse_order.load }.to raise_error(ActiveRecord::IrreversibleOrderError)
         expect { relation.or(doc.where(id: "e")) }.to raise_error(ArgumentError, /compatible/)
         expect(relation.unscope(where: :tenant).ids.size).to eq(2)
+      end
+    end
+
+    it "raises for only(:where, :limit) and a merge into an ordered or offset relation, and writes nothing" do
+      each_search do |_, search|
+        relation = -> { search.call(doc.all, limit: 2) }
+
+        [relation.call.only(:where, :limit), doc.order(:id).merge(relation.call), doc.offset(1).merge(relation.call)].each do |other|
+          expect { other.to_a }.to raise_error(ArgumentError, /order|offset/)
+          expect { other.update_all(mark: "x") }.to raise_error(ArgumentError, /order|offset/)
+        end
+      end
+      expect(doc.where(mark: "x").count).to eq(0)
+    end
+
+    # Rails calls except(:order) on the scope of an association. "e" is in
+    # tenant t1 and "a" in t2.
+    it "is the scope of a has_many, which preload reads too" do
+      searches.each_with_index do |(label, (search, _)), index|
+        peers = :"peers#{index}"
+        doc.has_many peers, -> { search.call(self) }, class_name: "RankedRow", primary_key: :tenant, foreign_key: :tenant
+        expected = {"e" => search.call(doc.where(tenant: "t1")).ids, "a" => search.call(doc.where(tenant: "t2")).ids}
+
+        expect(expected.values).to all(be_any)
+        expected.each do |id, ids|
+          expect(doc.find(id).public_send(peers).map(&:id)).to eq(ids), label
+          expect(doc.find(id).public_send(peers).count).to eq(ids.size)
+        end
+        [:preload, :includes].each do |loader|
+          owners = doc.where(id: %w[e a]).public_send(loader, peers).to_a
+          expect(owners.to_h { |owner| [owner.id, owner.public_send(peers).map(&:id)] }).to eq(expected)
+        end
+      end
+    end
+
+    # eager_load with a limit ends in unscope(:order). NodeDB refuses a join with
+    # fts_search, so only nearest_vector runs here.
+    it "computes a cache_key after eager_load" do
+      conn.execute("UPDATE #{name} SET seen_at = '2026-01-02 03:04:05' WHERE id = 'a'")
+      key = doc.nearest_vector(query, limit: 3).eager_load(:kids).cache_key(:seen_at)
+
+      expect(key).to match(%r{\Aranked_rows/query-\h+-3-20260102030405})
+    end
+
+    it "pick reads a raw column of the best row, with the limit of the search" do
+      each_search do |_, search|
+        picked = nil
+        sql = sql_of do
+          conn.unprepared_statement { picked = search.call(doc.all, limit: 3).pick(Arel.sql("upper(title)")) }
+        end.last
+
+        expect(picked).to eq("D")
+        expect(sql).to include("LIMIT 3")
+      end
+    end
+
+    it "async_count counts the rows it returns" do
+      each_search do |_, search|
+        relation = -> { search.call(doc.all, limit: 3) }
+
+        expect([relation.call.async_count.value, relation.call.async_count(:mark).value]).to eq([3, 0])
       end
     end
 
@@ -229,6 +292,8 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
         seed
         expect(search.call(doc.all).limit(2).update_all(mark: "x")).to eq(2), label
         expect(doc.where(mark: "x").ids).to match_array(%w[a b])
+        expect(search.call(doc.all).limit(1).update_all(mark: "y")).to eq(1)
+        expect(doc.where(mark: "y").ids).to eq(%w[a])
         expect(search.call(doc.where(tenant: "t2"), limit: 2).delete_all).to eq(2)
         expect(left.call).to match_array(%w[a c])
         seed

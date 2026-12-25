@@ -7,6 +7,8 @@ module NodeDB
     COLUMN = "nodedb_search_score".freeze
     # The same for the distance of `nearest_vector`.
     DISTANCE = "nodedb_search_distance".freeze
+    # The ORDER BY term of a ranked search.
+    Term = Class.new(Arel::Nodes::SqlLiteral)
 
     # The score of a record that a ranked search returned, as a Float. A model
     # with its own `search_score` attribute keeps it, and the score of a search
@@ -41,7 +43,7 @@ module NodeDB
     # replace the select list.
     def self.rank(relation, score, limit:, direction: "DESC", as: COLUMN)
       relation = relation.select(*columns(relation)) if relation.select_values.empty?
-      relation.select(Arel.sql(score).as(as)).order(Arel.sql("#{score} #{direction}")).limit(limit).extending(Ranking)
+      relation.select(Arel.sql(score).as(as)).order(Term.new("#{score} #{direction}")).limit(limit).extending(Ranking)
     end
 
     def self.columns(relation)
@@ -60,9 +62,13 @@ module NodeDB
       # which counts rows that share no dimension with a sparse query.
       def count(column_name = nil)
         return super if block_given?
-        return ids.size if [nil, :all, "*"].include?(column_name)
+        return ids.then(&:size) if [nil, :all, "*"].include?(column_name)
 
-        pluck(column_name).compact.size
+        if column_name.to_s.match?(/\A\s*DISTINCT\b/i)
+          raise ArgumentError, "a ranked search cannot count distinct values. Use pluck(...).uniq.size"
+        end
+
+        pluck(column_name).then { |values| values.compact.size }
       end
 
       # An aggregate drops ORDER BY and reads rows outside the ranking. `sum`
@@ -92,8 +98,8 @@ module NodeDB
         where(conditions).exists?
       end
 
-      # LIMIT 1 can put another row first. See find_nth_with_limit.
-      def pick(...) = load && super
+      # Rails asks for LIMIT 1, which can put another row first.
+      def pick(*column_names) = pluck(*column_names).then(&:first)
 
       def offset!(_value)
         raise ArgumentError, "a ranked search cannot apply an offset, because NodeDB ranks only LIMIT rows. " \
@@ -105,14 +111,13 @@ module NodeDB
         raise ArgumentError, "a ranked search cannot change its order or run in batches. Sort the records, or use ids"
       end
 
-      # Without ORDER BY, LIMIT keeps any rows, and update_all writes to them.
-      def unscope!(*args)
-        reorder! if args.include?(:order)
-        super
-      end
-
-      def except(*skips)
-        reorder! if skips.include?(:order)
+      # Rails builds every statement of the relation here: a load, ids,
+      # update_all, delete_all and a subquery. With a LIMIT and without the
+      # ranking as the first order, the statement keeps other rows. `only`,
+      # `except`, `unscope` and a merge into an ordered relation come here.
+      def arel(aliases = nil)
+        offset!(offset_value) if offset_value
+        reorder! if limit_value && !order_values.first.is_a?(Term)
         super
       end
 

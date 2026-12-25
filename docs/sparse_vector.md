@@ -75,22 +75,36 @@ lock, a CTE, or `includes` with references raises `ArgumentError`.
   rows outside the scope.
 - **`count`, `size`, `exists?`, `any?`, `first`, `second`, `last`, `take`,
   `pick`, `pluck`, `ids`** agree with the records of the relation.
-- **`limit`** after the search lowers the number of rows.
+- **`exists?(id)`, `find` and `find_by`** filter before the ranking, as `where`
+  does. They can match a row that `limit:` leaves out.
+- **`limit`** after the search replaces `limit:`.
+- **`unscope(:limit)`** returns every row of the scope that the search matches,
+  ranked. With `hybrid_search` NodeDB raises instead.
 - **`update_all`, `delete_all` and `destroy_all`** write only to the rows of the
   relation.
 - **`order`** after the search sorts ties only.
-- **`offset`, `reorder`, `unscope(:order)`, `except(:order)`, `find_each` and
-  `in_batches`** raise `ArgumentError`. NodeDB ranks only `limit:` rows, so a
-  later page is short. Use a larger `limit:`.
+- **`offset`, `reorder`, `find_each` and `in_batches`** raise `ArgumentError`.
+  NodeDB ranks only `limit:` rows, so a later page is short. Use a larger
+  `limit:`.
+- **`unscope(:order)`, `except(:order)`, `only(:where, :limit)` and a merge into
+  an ordered or offset relation** raise `ArgumentError` when the relation runs.
 - **`sum`, `average`, `minimum` and `maximum`** raise `ArgumentError`, because
   they read rows outside the ranking. Use `hits.sum { ... }`.
 - **`group`** raises `ArgumentError`.
-- **`distinct.pluck`** raises `ArgumentError`, because NodeDB returns
-  duplicates. Use `hits.pluck(...).uniq`.
+- **`distinct.pluck`, `distinct.count(:column)` and `count("DISTINCT column")`**
+  raise `ArgumentError`. Use `hits.pluck(...).uniq`.
 - **`reverse_order`** raises `ActiveRecord::IrreversibleOrderError`.
-- **`async_count`** raises.
 - **`or`** joins two searches that differ only in their conditions. With a plain
   relation it raises `ArgumentError`.
+- **Two searches must not be merged.** Both orders stay, and the second `limit:`
+  wins.
+- **`Other.joins(:docs).merge(hits)`** with `nearest_vector` gives `Other`
+  records with the columns of `Doc`, `id` included. With the other searches
+  NodeDB raises.
+- **`has_many :through`** over a searched association drops `limit:`. With
+  `nearest_vector` it returns the rows of every matching record, nearest first.
+  With the other searches NodeDB raises.
+- **`dup`** drops these checks. Use `clone` or `all`.
 - **`unscope(:select)`** drops the score, and the records can carry extra fields
   from the server.
 - **The relation as a subquery** needs one column. `Doc.where(id: hits)`

@@ -45,6 +45,7 @@ RSpec.describe NodeDB::HybridSearch do
 
       expect(relation.call(1).to_a.first.id).not_to eq(best)
       expect([relation.call(10).first.id, relation.call(10).take.id, relation.call(10).pick(:id)]).to all(eq(best))
+      expect(relation.call(10).pick(Arel.sql("upper(id)"))).to eq(best.upcase)
     end
 
     it "raises for a bad argument" do
