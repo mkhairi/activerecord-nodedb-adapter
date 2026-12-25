@@ -43,9 +43,22 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   `JSON` column does. An assigned String that holds JSON is parsed. Before, it
   was stored as a JSON string. Stored text that is not valid JSON reads as the
   String. Before, it read as `nil`.
+- **Breaking**: a collection name passed from Ruby is case-exact. For a
+  collection stored as `notes`, `primary_key("Notes")`, `columns("Notes")` and
+  `column_exists?("Notes", ...)` raise `ActiveRecord::StatementInvalid`, and
+  `data_source_exists?("Notes")` over native is `false`, as it is over pgwire.
+  `create_collection "Notes"` sends the name bare, so it stores `notes`. A raw
+  `INSERT INTO Notes` still works. A model with `self.table_name = "Notes"`
+  now raises on `column_names`, `new`, `where` and `find_by_sql`. Before, those
+  worked, and its queries raised. Set `self.table_name = "notes"`.
 
 ### Fixed
 
+- A model on a collection with upper-case letters in its name loads its columns
+  and primary key, so it reads and writes records. Before, the load raised, or
+  read the columns of a lower-case collection of the same name.
+- `data_source_exists?` over native finds a collection with upper-case letters
+  in its name.
 - An in-place change of a JSON column is saved over the native transport. This
   covers a nested Hash key, an Array `<<` and a `store_accessor` write. Before,
   `save!` sent no UPDATE and raised nothing. It also covers a column that the

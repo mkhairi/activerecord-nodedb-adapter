@@ -7,7 +7,7 @@ RSpec.describe "NodeDB type casting (no daemon)" do
   let(:adapter_class) { ActiveRecord::ConnectionAdapters::NodedbAdapter }
 
   def reflect(rows)
-    allow(conn).to receive(:query).with("DESCRIBE things", "SCHEMA").and_return(rows)
+    allow(conn).to receive(:query).with('DESCRIBE "things"', "SCHEMA").and_return(rows)
     conn.send(:reload_type_map)
     conn.columns("things").to_h { |c| [c.name, c] }
   end
