@@ -187,6 +187,61 @@ RSpec.describe "Reversible migration helpers", :integration do
         end
       end
 
+      describe "row policies" do
+        let(:policy) { "own rows #{suffix}" }
+
+        # NodeDB refuses DROP COLLECTION while a policy is on it.
+        after { conn.execute(%(DROP RLS POLICY IF EXISTS "#{policy}" ON "#{name}")) }
+
+        def policies
+          conn.execute_nodedb("SHOW RLS POLICIES").to_a
+            .select { |row| row["collection"] == name }
+            .map { |row| row.values_at("name", "type", "mode") }
+        end
+
+        let(:arguments) { %(#{policy.inspect}, on: #{name.inspect}, using: "id = $auth.username", for: :read, restrictive: true) }
+
+        it "drops what create_rls_policy made" do
+          create_strict
+
+          with_migration("def change = create_rls_policy(#{arguments})") do |context|
+            context.migrate
+            expect(policies).to eq([[policy, "Read", "Restrictive"]])
+
+            context.rollback
+            expect(policies).to eq([])
+          end
+        end
+
+        it "creates again what drop_rls_policy removed with using:" do
+          create_strict
+          conn.create_rls_policy(policy, on: name, using: "id = $auth.username", for: :read, restrictive: true)
+
+          with_migration("def change = drop_rls_policy(#{arguments}, if_exists: true)") do |context|
+            context.migrate
+            expect(policies).to eq([])
+
+            context.rollback
+            expect(policies).to eq([[policy, "Read", "Restrictive"]])
+          end
+        end
+
+        it "raises on a rollback of drop_rls_policy without using:" do
+          create_strict
+          conn.create_rls_policy(policy, on: name, using: "id = $auth.username")
+
+          with_migration("def change = drop_rls_policy(#{policy.inspect}, on: #{name.inspect})") do |context|
+            context.schema_migration.create_version(version.to_s)
+
+            expect { context.rollback }.to raise_error(StandardError) do |error|
+              expect(error.cause).to be_a(ActiveRecord::IrreversibleMigration)
+              expect(error.cause.message).to include("drop_rls_policy", "using:")
+            end
+            expect(policies).to eq([[policy, "All", "Permissive"]])
+          end
+        end
+      end
+
       {
         "drop_collection" => ->(name, _) { "drop_collection(#{name.inspect})" },
         "drop_vector_index" => ->(_, suffix) { "drop_vector_index(:v_#{suffix})" },
@@ -235,7 +290,20 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::CommandRecorder do
   it "has an answer for every public create and drop helper" do
     helpers = ActiveRecord::ConnectionAdapters::Nodedb::SchemaStatements.instance_methods(false).grep(/\A(create|drop)_/)
 
-    expect(described_class::INVERSES.keys + described_class::IRREVERSIBLE).to include(*helpers)
+    expect(described_class::INVERSES.keys + described_class::IRREVERSIBLE + described_class::ROW_POLICY).to include(*helpers)
+  end
+
+  it "keeps every argument of a row policy in its inverse" do
+    options = {on: :t, using: "a = 1", for: :read, restrictive: true}
+    recorded = recorder(nodedb)
+    recorded.revert do
+      recorded.create_rls_policy(:p, **options)
+      recorded.drop_rls_policy(:q, **options, if_exists: true)
+    end
+
+    expect(recorded.commands.map { |command| command.first(2) })
+      .to eq([[:create_rls_policy, [:q, options]], [:drop_rls_policy, [:p, options]]])
+    expect(recorded.commands.map { |command| Hash.ruby2_keywords_hash?(command[1].last) }).to eq([true, true])
   end
 
   it "records keyword arguments and the block" do

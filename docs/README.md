@@ -76,6 +76,9 @@ keeps types, sequences and functions.
 CRDT is an option of a document collection, not an engine. See
 [crdt.md](crdt.md).
 
+Row policies limit the rows that a login can see or change. See
+[row_policies.md](row_policies.md).
+
 Upstream quirks and their status live in
 [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md); operational helpers
 (`show_stats` / `show_metrics` / `show_memory` / `show_roles` /

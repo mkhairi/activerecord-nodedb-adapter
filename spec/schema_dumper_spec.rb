@@ -249,6 +249,67 @@ RSpec.describe "SchemaDumper vs tenant-homed collections", :integration do
     conn.drop_collection(kept, if_exists: true)
   end
 
+  %w[pg native].each do |transport|
+    context "row policies over #{transport}" do
+      let(:suffix) { SecureRandom.hex(4) }
+      let(:kept) { "kept_dump_rls_#{suffix}" }
+      let(:ignored) { "kept_dump_rls_ignored_#{suffix}" }
+      let(:user) { "rls_dump_#{suffix}" }
+
+      before do
+        [kept, ignored].each do |name|
+          conn.execute("CREATE COLLECTION #{name} (id TEXT PRIMARY KEY) WITH (engine='document_strict')")
+          conn.execute(%(CREATE RLS POLICY "own rows #{name}" ON #{name} FOR ALL USING (id = $auth.username)))
+        end
+      end
+
+      after do
+        [kept, ignored].each do |name|
+          conn.execute(%(DROP RLS POLICY IF EXISTS "own rows #{name}" ON #{name}))
+          conn.drop_collection(name, if_exists: true)
+        end
+      end
+
+      def dump(transport, **login)
+        config = ActiveRecord::Base.connection_db_config.configuration_hash
+        port = (transport == "native") ? NodedbHelper::NATIVE_PORT : config[:port]
+        adapter = ActiveRecord::ConnectionAdapters::NodedbAdapter.new(config.merge(transport: transport, port: port, **login))
+        previous = ActiveRecord::SchemaDumper.ignore_tables
+        ActiveRecord::SchemaDumper.ignore_tables = previous + [ignored]
+        stream = StringIO.new
+        adapter.create_schema_dumper({}).dump(stream)
+        stream.string
+      ensure
+        ActiveRecord::SchemaDumper.ignore_tables = previous if previous
+        adapter&.disconnect!
+      end
+
+      it "writes a comment for each policy of a dumped collection, and no policy" do
+        schema = dump(transport)
+
+        expect(schema.lines.grep(/#{suffix}/).grep(/policy/i)).to eq([
+          %(  # row policy "own rows #{kept}" on "#{kept}" is not dumped: NodeDB does not report its predicate.\n),
+          %(  # A schema load leaves the rows of "#{kept}" open until the app creates the policy again.\n)
+        ])
+        expect(schema).not_to include("create_rls_policy", ignored)
+        expect(schema.index(%(row policy "own rows #{kept}"))).to be > schema.index(%(create_document_strict "#{kept}"))
+      end
+
+      it "writes that the policies are unknown when the server refuses the list" do
+        password = SecureRandom.hex(16)
+        conn.execute("CREATE USER #{user} WITH PASSWORD '#{password}' ROLE readwrite")
+
+        schema = dump(transport, username: user, password: password)
+
+        expect(schema).to include(%(create_document_strict "#{kept}"))
+        expect(schema.scan("# Row policies are unknown").size).to eq(1)
+        expect(schema).not_to include("own rows")
+      ensure
+        conn.execute("DROP USER IF EXISTS #{user}")
+      end
+    end
+  end
+
   it "dumps without raising and omits collections it cannot DESCRIBE" do
     listed = conn.execute("SHOW COLLECTIONS").to_a.map { |r| r["name"] }
     expect(listed).to include("spec_tenant_scratch") # precondition: daemon-wide listing
@@ -264,6 +325,33 @@ end
 
 # Needs no daemon.
 RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::SchemaDumper do
+  def connection_with_policies
+    double(pool: nil, collections: ["notes"], execute: [], indexes: [], show_indexes: [],
+      transaction_open?: false, quote_table_name: "notes", quote_column_name: "id")
+      .tap { |conn| allow(conn).to receive(:execute_nodedb).with("SHOW MATERIALIZED VIEWS").and_return([]) }
+  end
+
+  it "keeps a policy name with a newline inside its comment" do
+    conn = connection_with_policies
+    allow(conn).to receive(:execute_nodedb).with("SHOW RLS POLICIES")
+      .and_return([{"name" => "p\nraise 'boom'", "collection" => "notes"}])
+    stream = StringIO.new
+
+    described_class.new(conn).tables(stream)
+
+    expect(stream.string).to include(%(row policy "p\\nraise 'boom'" on "notes"))
+    expect(stream.string.lines.grep(/boom/)).to all(start_with("  #"))
+  end
+
+  it "raises when the connection is lost on the list of row policies" do
+    conn = connection_with_policies
+    allow(conn).to receive(:execute_nodedb).with("SHOW RLS POLICIES")
+      .and_raise(ActiveRecord::ConnectionFailed, "server closed the connection")
+
+    expect { described_class.new(conn).tables(StringIO.new) }
+      .to raise_error(ActiveRecord::ConnectionFailed)
+  end
+
   it "raises when the connection is lost on the list of views" do
     lost = double(pool: nil, collections: ["x_view"], execute: [], indexes: [], show_indexes: [])
     allow(lost).to receive(:execute_nodedb).with("SHOW MATERIALIZED VIEWS")

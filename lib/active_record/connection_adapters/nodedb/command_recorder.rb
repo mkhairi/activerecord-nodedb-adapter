@@ -24,6 +24,9 @@ module ActiveRecord
         # `execute_nodedb` runs any SQL, so it is irreversible as `execute` is.
         IRREVERSIBLE = (INVERSES.values.uniq + [:execute_nodedb]).freeze
 
+        # Each one inverts to the other and keeps every argument, `on:` included.
+        ROW_POLICY = %i[create_rls_policy drop_rls_policy].freeze
+
         # Extends the recorder of a NodeDB connection only, so the recorder of
         # another adapter in the same app stays as Rails made it.
         module Hook
@@ -33,12 +36,26 @@ module ActiveRecord
           end
         end
 
-        (INVERSES.keys + IRREVERSIBLE).each do |command|
+        (INVERSES.keys + IRREVERSIBLE + ROW_POLICY).each do |command|
           define_method(command) { |*args, &block| record(command, args, &block) }
           ruby2_keywords(command)
         end
 
         private
+
+        def invert_create_rls_policy(args, &_block) = [:drop_rls_policy, args]
+
+        # NodeDB does not report the predicate, so `using:` must come from the
+        # migration. An omitted `for:` or `restrictive:` takes its default.
+        def invert_drop_rls_policy(args, &_block)
+          name, options = args
+          unless options.is_a?(Hash) && options[:using].present?
+            raise ActiveRecord::IrreversibleMigration,
+              "drop_rls_policy is not reversible without using:. Pass using:, or define `up` and `down` in place of `change`."
+          end
+
+          [:create_rls_policy, [name, Hash.ruby2_keywords_hash(options.except(:if_exists))]]
+        end
 
         INVERSES.each do |command, inverse|
           define_method(:"invert_#{command}") { |args, &_block| [inverse, [args.first]] }
