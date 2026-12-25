@@ -52,7 +52,7 @@ RSpec.describe "concerns on a collection with upper-case letters in its name", :
     conn.execute("INSERT INTO #{quoted} (id, n) VALUES ('a', 1)")
     orders = model(NodeDB::Bitemporal)
 
-    expect([orders.as_of(Time.now + 5), orders.versions, orders.history("a")].map { |rows| rows.map { |r| r["id"] } })
-      .to eq([%w[a], %w[a], %w[a]])
+    expect(orders.as_of(Time.now + 5).map(&:id)).to eq(%w[a])
+    expect([orders.versions, orders.history("a")].map { |rows| rows.map { |r| r["id"] } }).to eq([%w[a], %w[a]])
   end
 end

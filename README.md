@@ -320,12 +320,13 @@ AuditLog.where(actor: "alice")   # current state, plain AR
 AuditLog.versions                # every committed version, oldest first,
                                  # each row carrying `_ts_system` (commit ms)
 AuditLog.history("log-42")       # one record's version trail
-AuditLog.as_of(1.hour.ago)       # rows current at that instant (Time or ms)
+AuditLog.as_of(1.hour.ago)       # read-only relation at that instant (Time or ms)
 ```
 
-Time-travel rows come back as `Array<Hash>`, because history rows carry
-the extra `_ts_system` column. The helpers apply the scope. In `versions`
-and `history`, the scope filters each version on its own values.
+`versions` and `history` return `Array<Hash>`, because many versions share one
+primary key. `as_of` returns a read-only relation. The three methods apply the
+scope. In `versions` and `history`, the scope filters each version on its own
+values. See [`docs/bitemporal.md`](docs/bitemporal.md).
 
 ### CRDT collections
 
