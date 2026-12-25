@@ -646,8 +646,8 @@ end
       concurrent-migration guard — one row per lock in the
       `ar_advisory_locks` collection, a second taker gets `false`
 - [x] `Nodedb::SchemaDumper` emits engine-aware DDL into `db/schema.rb` —
-      keeps explicit PRIMARY KEY columns and the `bitemporal: true` flag,
-      skips internal collections, writes ND arrays as `create_array` and
+      keeps explicit PRIMARY KEY columns, the `bitemporal: true` flag and the
+      `crdt` option, skips internal collections, writes ND arrays as `create_array` and
       materialized views as `execute "CREATE MATERIALIZED VIEW ..."`,
       honors `ActiveRecord::SchemaDumper.ignore_tables`
 - [x] Type casters: `attribute :col, :vector` / `:sparse_vector` / `:json` / `:geometry`

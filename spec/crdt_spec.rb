@@ -98,6 +98,88 @@ RSpec.describe "CRDT collections" do
         }.to raise_error(ActiveRecord::RecordNotUnique)
         expect(rows).to eq([["1", "taken", nil], ["2", "free", nil]])
       end
+
+      describe "the schema dump" do
+        let(:other) { "#{table}_b" }
+
+        after { purge(other) }
+
+        def section(name, connection = conn)
+          stream = StringIO.new
+          connection.create_schema_dumper({}).dump(stream)
+          stream.string[/^  create_\w+ "#{name}".*?\n\n/m]
+        end
+
+        # Only a CRDT collection takes a second row with the same key.
+        def takes_same_key?(name)
+          conn.execute("INSERT INTO #{name} (id) VALUES ('same')")
+          conn.execute("INSERT INTO #{name} (id) VALUES ('same')")
+          true
+        rescue ActiveRecord::RecordNotUnique
+          false
+        end
+
+        it "keeps the option of a strict collection through a load" do
+          dumped = section(table)
+          expect(dumped).to start_with(%(  create_document_strict "#{table}", engine_options: {crdt: true} do |t|\n))
+
+          purge(table)
+          conn.instance_eval(dumped)
+
+          expect(section(table)).to eq(dumped)
+          expect(takes_same_key?(table)).to be(true)
+        end
+
+        it "keeps the option of a schemaless collection through a load" do
+          conn.create_collection(other, engine_options: {crdt: true})
+          dumped = section(other)
+          expect(dumped).to eq(%(  create_collection "#{other}", engine_options: {crdt: true}\n\n))
+
+          purge(other)
+          conn.instance_eval(dumped)
+
+          expect(section(other)).to eq(dumped)
+          expect(takes_same_key?(other)).to be(true)
+        end
+
+        it "keeps the option beside bitemporal, with a key of another name, in a transaction" do
+          conn.create_collection(other, engine: :document_strict, engine_options: {crdt: true}, bitemporal: true) do |t|
+            t.text :code, primary_key: true
+          end
+
+          dumped = conn.transaction { section(other) }
+          expect(dumped).to start_with(%(  create_document_strict "#{other}", engine_options: {crdt: true}, bitemporal: true do |t|\n))
+        end
+
+        it "gives a plain collection no option" do
+          conn.create_collection(other, engine: :document_strict) { |t| t.text :id, primary_key: true }
+          expect(section(other)).to start_with(%(  create_document_strict "#{other}" do |t|\n))
+          expect(takes_same_key?(other)).to be(false)
+
+          purge(other)
+          conn.create_collection(other)
+          expect(section(other)).to eq(%(  create_collection "#{other}"\n\n))
+        end
+
+        it "leaves the option out, without an error, for a collection that has no key" do
+          conn.create_collection(other, engine: :document_strict, engine_options: {crdt: true}) { |t| t.text :title }
+
+          expect(section(other)).to start_with(%(  create_document_strict "#{other}" do |t|\n))
+        end
+
+        it "leaves the option out, without an error, for a user who cannot write" do
+          user = "crdt_reader_#{SecureRandom.hex(4)}"
+          password = SecureRandom.hex(16)
+          conn.execute("CREATE USER #{user} WITH PASSWORD '#{password}' ROLE readonly")
+          config = ActiveRecord::Base.connection_db_config.configuration_hash
+          reader = ActiveRecord::ConnectionAdapters::NodedbAdapter.new(config.merge(username: user, password: password))
+
+          expect(section(table, reader)).to start_with(%(  create_document_strict "#{table}" do |t|\n))
+        ensure
+          reader&.disconnect!
+          conn.execute("DROP USER #{user}")
+        end
+      end
     end
   end
 end

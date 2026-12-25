@@ -109,6 +109,12 @@ You write idiomatic AR; the adapter swallows the workaround:
   `hnsw_m` and `hnsw_ef_construction`. NodeDB cannot change them once the index
   holds vectors: create a new collection with the index and copy the rows.
   Found on `6dc90172e`.
+- **`schema.rb` can miss the CRDT option** — no catalog reports it, so the
+  dumper reads it from the plan of a `DELETE` that it does not run. For a
+  collection without a primary key, and for a user who cannot write to the
+  collection, the dump leaves out `engine_options: {crdt: true}` without a
+  message. A load then creates a plain collection. Dump as a user who can
+  write, and declare a primary key.
 - **`schema.rb` does not hold row policies** — every task that loads
   `schema.rb` leaves them out: `db:schema:load`, `db:setup`, `db:reset`, and
   `db:prepare` or `db:migrate` on a missing or empty database when
