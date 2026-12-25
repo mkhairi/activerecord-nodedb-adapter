@@ -143,6 +143,7 @@ module ActiveRecord
           stream.print "  #{helper} #{name.inspect}"
           stream.print ", engine: :#{engine}" if helper == "create_collection" && engine
           stream.print ", engine_options: {#{vector_options}}" if vector_options
+          stream.print ", engine_options: {crdt: true}" if crdt?(name, rows)
           stream.print ", bitemporal: true" if bitemporal?(name)
           if user_columns.any?
             stream.puts " do |t|"
@@ -287,6 +288,28 @@ module ActiveRecord
         def bitemporal?(name)
           probe { @connection.execute("SELECT 1 FROM #{name} FOR SYSTEM_TIME AS OF 1 LIMIT 1") }
           true
+        rescue ActiveRecord::StatementInvalid
+          false
+        end
+
+        # Over pgwire the plan has a "Task 1: " prefix.
+        CRDT_PLAN = /\A(?:Task \d+: )?Crdt\(/
+
+        # No catalog reports the CRDT option. The plan of a write starts with its
+        # engine, so plan a DELETE that matches no row. Any error means "don't
+        # emit the option": EXPLAIN needs write permission on the collection.
+        def crdt?(name, rows)
+          return false unless rows.any? { |r| r["field"] == "__storage" && r["type"].start_with?("document_") }
+
+          key = rows.find { |r| %w[t true].include?(r["primary_key"].to_s) }
+          return false unless key
+
+          sql = "EXPLAIN DELETE FROM #{@connection.quote_table_name(name)} " \
+            "WHERE #{@connection.quote_column_name(key["field"])} = NULL"
+          plan = probe { @connection.execute(sql).to_a }.first
+          CRDT_PLAN.match?(plan.values.first)
+        rescue ActiveRecord::QueryAborted
+          raise
         rescue ActiveRecord::StatementInvalid
           false
         end

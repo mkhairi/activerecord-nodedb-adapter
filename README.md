@@ -323,6 +323,12 @@ Time-travel rows come back as `Array<Hash>`, because history rows carry
 the extra `_ts_system` column. The helpers apply the scope. In `versions`
 and `history`, the scope filters each version on its own values.
 
+### CRDT collections
+
+`engine_options: {crdt: true}` makes a document collection a CRDT collection.
+A second `create!` with the same id replaces the row without an error, and
+`upsert` raises. See [`docs/crdt.md`](docs/crdt.md).
+
 ## Idiomatic querying
 
 Hash-conditions, conditional counts, and qualified projections work
@@ -646,8 +652,8 @@ end
       concurrent-migration guard — one row per lock in the
       `ar_advisory_locks` collection, a second taker gets `false`
 - [x] `Nodedb::SchemaDumper` emits engine-aware DDL into `db/schema.rb` —
-      keeps explicit PRIMARY KEY columns and the `bitemporal: true` flag,
-      skips internal collections, writes ND arrays as `create_array` and
+      keeps explicit PRIMARY KEY columns, the `bitemporal: true` flag and the
+      `crdt` option, skips internal collections, writes ND arrays as `create_array` and
       materialized views as `execute "CREATE MATERIALIZED VIEW ..."`,
       honors `ActiveRecord::SchemaDumper.ignore_tables`
 - [x] Type casters: `attribute :col, :vector` / `:sparse_vector` / `:json` / `:geometry`

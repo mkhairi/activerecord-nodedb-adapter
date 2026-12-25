@@ -10,6 +10,19 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Added
+
+- `docs/crdt.md` lists which calls work on a CRDT collection.
+
+### Fixed
+
+- A unique violation in a transaction on a CRDT collection raises
+  `ActiveRecord::RecordNotUnique`. It raised `ActiveRecord::SerializationFailure`,
+  which tells a caller to retry, and the retry fails again.
+- `schema.rb` keeps `engine_options: {crdt: true}`. Before, a load created a
+  plain collection. The dump leaves the option out for a collection without a
+  primary key, and for a user who cannot write to the collection.
+
 ## [0.1.0.alpha.33] — 2026-12-25
 
 Tracks NodeDB upstream 0.7.2 at `6dc90172e`. Requires NodeDB upstream
