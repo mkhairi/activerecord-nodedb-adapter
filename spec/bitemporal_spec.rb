@@ -185,6 +185,26 @@ RSpec.describe NodeDB::Bitemporal, :integration do
         end
       end
 
+      bound = {
+        "a ? value" => ->(old) { BtOrder.where("id IN (?)", old) },
+        "a named value" => ->(old) { BtOrder.where("id IN (:ids)", ids: old) },
+        "where.not with a ? value" => ->(old) { BtOrder.where.not("id IN (?)", old) },
+        "having with a ? value" => ->(old) { BtOrder.group(:id).having("id IN (?)", old) }
+      }
+
+      bound.each do |form, call|
+        it "raises for #{form}" do
+          expect { call.call(old.select(:id)) }.to raise_error(*refusal)
+        end
+      end
+
+      it "leaves a plain relation as a ? value alone" do
+        placed = BtOrder.where(status: "placed").select(:id)
+
+        expect(BtOrder.where("id IN (?)", placed).pluck(:id)).to eq(["o2"])
+        expect(BtOrder.where("id IN (:ids)", ids: placed).pluck(:id)).to eq(["o2"])
+      end
+
       it "raises for an outer model without the concern" do
         other = "bt_other_#{SecureRandom.hex(4)}"
         conn.create_collection(other, engine: :document_strict, id: false) do |t|
@@ -426,5 +446,34 @@ RSpec.describe NodeDB::Bitemporal, ".system_time_ms" do
     all = (1_798_136_059_000...1_798_136_060_000).to_a
 
     expect(all.map { |ms| described_class.system_time_ms(Time.at(ms / 1000.0)) }).to eq(all)
+  end
+end
+
+# Needs no daemon. The guard patches Rails classes while the adapter loads.
+RSpec.describe NodeDB::Bitemporal, "load order" do
+  it "loads in a process that has not loaded ActiveRecord::Relation" do
+    script = 'require "active_record"; require "active_record/connection_adapters/nodedb_adapter"'
+
+    expect(system(RbConfig.ruby, "-I#{File.expand_path("../lib", __dir__)}", "-e", script)).to be(true)
+  end
+end
+
+# Needs no daemon. The module of the guard sits on every string condition.
+RSpec.describe NodeDB::Bitemporal, "string conditions with other values" do
+  let(:conn) { ActiveRecord::ConnectionAdapters::NodedbAdapter.new({adapter: "nodedb"}) }
+  let(:model) do
+    Class.new(ActiveRecord::Base) do
+      def self.name = "BtPlain"
+      self.table_name = "things"
+    end
+  end
+
+  before { allow(model).to receive(:with_connection).and_yield(conn) }
+
+  it "keeps the SQL of ? and named values" do
+    sql = 'SELECT "things".* FROM "things" WHERE (a = 1 AND b IN (2, 3))'
+
+    expect(model.where("a = ? AND b IN (?)", 1, [2, 3]).to_sql).to eq(sql)
+    expect(model.where("a = :a AND b IN (:b)", a: 1, b: [2, 3]).to_sql).to eq(sql)
   end
 end

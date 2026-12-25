@@ -88,8 +88,8 @@ These calls give a relation without the guard:
   `Item.joins(:order).merge(Order.as_of(time))`.
 - `preload`, `includes` without references, and associations read the other
   table at the current time.
-- `unscope(:from)`, `except(:from)`, `only(:where)`, `default_scoped` and a later
-  `from` drop the time.
+- `unscope(:from)`, `except(:from)`, `only(:where)` and a later `from` drop the
+  time. Writes on the relation still raise. `default_scoped` drops both.
 - `reload`, `lock!` and `with_lock` read the current row.
 
 ### Queries that the server rejects
@@ -113,10 +113,13 @@ AuditLog.where(id: ids) # current rows
 A plain relation as a subquery inside an `as_of` relation reads at the time of
 the outer relation.
 
-The check covers hash conditions only. Do not pass an `as_of` relation to a
-string condition such as `where("id IN (?)", relation)`, to `with`, `from` or
-`arel`. No error stops these calls in Ruby. The server rejects the statement, or
-reads all of it at the old time.
+The check covers hash conditions and the values of a string condition in
+`where`, `where.not` and `having`, such as `where("id IN (?)", relation)`. Do
+not pass an `as_of` relation to `find_by_sql`, `update_all`, `with`, `from` or
+`arel`, and do not put its `to_sql` into SQL text. No error stops these calls in
+Ruby. The server rejects the statement, or reads all of it at the old time.
+
+### Records
 
 A record from `as_of` raises `ActiveRecord::ReadOnlyRecord` for `save`,
 `update`, `destroy`, `delete`, `touch`, `update_column`, `increment!` and

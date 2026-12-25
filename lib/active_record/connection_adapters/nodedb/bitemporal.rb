@@ -94,20 +94,42 @@ module NodeDB
       end
     end
 
+    SUBQUERY_REFUSAL = "an as_of relation does not work as a subquery, " \
+      "because NodeDB applies its time to the whole statement. Use pluck first"
+
     # NodeDB applies the AS OF of a subquery to the whole statement. The outer
     # query then reads old rows without an error, so `where(col: relation)`
     # raises for an `as_of` relation. Rails builds that condition here.
     module RefuseSubquery # :nodoc:
       def call(attribute, value)
-        if value.is_a?(ReadOnlyRelation)
-          raise ArgumentError, "an as_of relation does not work as a subquery, " \
-            "because NodeDB applies its time to the whole statement. Use pluck first"
-        end
+        raise ArgumentError, SUBQUERY_REFUSAL if value.is_a?(ReadOnlyRelation)
 
         super
       end
     end
     ActiveRecord::PredicateBuilder::RelationHandler.prepend(RefuseSubquery)
+
+    # The same for the values of a string condition, as in
+    # `where("id IN (?)", relation)`. `where`, `where.not` and `having` build
+    # those conditions here. Other conditions do not reach these methods.
+    module RefuseBoundSubquery # :nodoc:
+      private
+
+      def build_bound_sql_literal(statement, values)
+        raise ArgumentError, SUBQUERY_REFUSAL if values.any?(ReadOnlyRelation)
+
+        super
+      end
+
+      def build_named_bound_sql_literal(statement, values)
+        raise ArgumentError, SUBQUERY_REFUSAL if values.each_value.any?(ReadOnlyRelation)
+
+        super
+      end
+    end
+    # On Relation, not on QueryMethods: to name QueryMethods before Relation
+    # exists raises NameError while this file loads.
+    ActiveRecord::Relation.prepend(RefuseBoundSubquery)
 
     # Rails lets these three write from a read-only record.
     module ReadOnlyRecord # :nodoc:
