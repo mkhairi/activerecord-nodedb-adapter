@@ -142,8 +142,12 @@ module NodeDB
       def find_take_with_limit(...) = load && super
 
       # Rails drops the order to compute this in SQL. The loaded records give
-      # the size and the newest timestamp.
-      def compute_cache_version(...) = load && super
+      # the size and the newest timestamp. A record without one is skipped, as
+      # MAX does in SQL. Rails before 8.1.4 raises for it on loaded records.
+      def compute_cache_version(timestamp_column)
+        newest = records.filter_map { |record| record.read_attribute(timestamp_column) }.max
+        newest ? "#{records.size}-#{newest.utc.to_fs(model.cache_timestamp_format)}" : records.size.to_s
+      end
     end
 
     # A preload runs one statement for all owners, so the LIMIT of a ranked

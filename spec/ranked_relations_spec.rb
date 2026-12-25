@@ -305,6 +305,34 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
       expect(key).to match(%r{\Aranked_rows/query-\h+-3-20260102030405})
     end
 
+    # Rails before 8.1.4 raises on loaded records when only some have a timestamp.
+    it "cache_version and cache_key give the size and the newest timestamp of its rows" do
+      relations = searches.values.map(&:first).map { |search| ->(scope) { search.call(scope, limit: 3) } }
+      relations << ->(scope) { doc.nearest_vector(query, limit: 3).merge(scope).eager_load(:kids) }
+      expect_versions = lambda do |version, scope = doc.all|
+        relations.each do |relation|
+          expect(relation.call(scope).cache_version(:seen_at)).to eq(version)
+          expect(relation.call(scope).cache_version("seen_at")).to eq(version)
+          expect(relation.call(scope).load.cache_version(:seen_at)).to eq(version)
+        end
+      end
+
+      doc.collection_cache_versioning = true
+      expect_versions.call("3")
+      conn.execute("UPDATE #{name} SET seen_at = '2025-01-02 03:04:05' WHERE id = 'a'")
+      conn.execute("UPDATE #{name} SET seen_at = '2026-01-02 03:04:05.123456' WHERE id = 'b'")
+      # Newer, and outside the limit.
+      conn.execute("UPDATE #{name} SET seen_at = '2027-01-02 03:04:05' WHERE id = 'd'")
+      expect_versions.call("3-20260102030405123456")
+      expect_versions.call("0", doc.where(id: "nothing"))
+      expect_versions.call("0", doc.none)
+
+      doc.collection_cache_versioning = false
+      relations.each do |relation|
+        expect(relation.call(doc.all).cache_key(:seen_at)).to match(%r{\Aranked_rows/query-\h+-3-20260102030405123456\z})
+      end
+    end
+
     it "pick reads a raw column of the best row, with the limit of the search" do
       each_search do |_, search|
         picked = nil

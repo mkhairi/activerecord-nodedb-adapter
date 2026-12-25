@@ -27,6 +27,7 @@ RSpec.shared_context "ranked collection" do
       t.text :id, primary_key: true
       t.text :tenant
       t.text :body
+      t.timestamp :seen_at
       t.vector :embedding, dim: 3
       t.sparse_vector :terms
     end
@@ -216,6 +217,29 @@ RSpec.shared_examples "a ranked search" do
     expect { search(doc.all).offset(1) }.to raise_error(ArgumentError, /offset/)
     expect { search(doc.all).reorder(:id) }.to raise_error(ArgumentError, /order/)
     expect { search(doc.all).find_each { nil } }.to raise_error(ArgumentError, /batches/)
+  end
+
+  # Rails before 8.1.4 raises on loaded records when only some have a timestamp.
+  it "cache_version and cache_key give the size and the newest timestamp of its rows" do
+    doc.collection_cache_versioning = true
+    versions = lambda do |scope|
+      [search(scope, limit: 3).cache_version(:seen_at), search(scope, limit: 3).cache_version("seen_at"),
+        search(scope, limit: 3).load.cache_version(:seen_at)].uniq
+    end
+    ids = search(doc.all, limit: 3).ids
+
+    expect(versions.call(doc.all)).to eq(["3"])
+    conn.execute("UPDATE #{name} SET seen_at = '2025-01-02 03:04:05' WHERE id = '#{ids[0]}'")
+    conn.execute("UPDATE #{name} SET seen_at = '2026-01-02 03:04:05.123456' WHERE id = '#{ids[1]}'")
+    # Newer, and outside the limit.
+    others = (%w[a b c d z] - ids).map { |id| "'#{id}'" }.join(", ")
+    conn.execute("UPDATE #{name} SET seen_at = '2027-01-02 03:04:05' WHERE id IN (#{others})")
+    expect(versions.call(doc.all)).to eq(["3-20260102030405123456"])
+    expect(versions.call(doc.where(id: "nothing"))).to eq(["0"])
+    expect(versions.call(doc.none)).to eq(["0"])
+
+    doc.collection_cache_versioning = false
+    expect(search(doc.all, limit: 3).cache_key(:seen_at)).to match(%r{\Aranked_docs/query-\h+-3-20260102030405123456\z})
   end
 
   # Rails calls except(:order) on the scope of an association.
