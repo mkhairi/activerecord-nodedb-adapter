@@ -45,8 +45,8 @@ module NodeDB
     #
     # The values go out as SQL literals. With bound values, a vector search over
     # pgwire returns no `_surrogate` on a document_strict collection.
-    # The select list is a node, because Rails loads the schema for a String.
-    # DESCRIBE does not find a collection with upper-case letters in its name.
+    # The select list is a node, because Rails loads the schema for a String,
+    # and this read needs none.
     def self.select_all(relation, columns)
       relation = relation.unscope(:select).select(Arel::Nodes::Fragments.new([Arel.sql(columns)]))
       relation.model.with_connection do |conn|
