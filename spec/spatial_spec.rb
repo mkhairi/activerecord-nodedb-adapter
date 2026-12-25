@@ -101,6 +101,13 @@ RSpec.describe NodeDB::Spatial, :integration do
           expect(ordered.reselect(:id).map(&:id)).to eq(%w[near far none])
         end
 
+        it "keeps the select of the scope before it" do
+          relation = model.select(:id).order_by_distance(lat: 1.5, lon: 3.1)
+          expect(relation.map { |r| r.attributes.keys }).to all(eq(%w[id geom distance]))
+          expect(relation.map(&:id)).to eq(%w[near far none])
+          expect(relation.count).to eq(3)
+        end
+
         it "loads and tests rows after a spatial filter" do
           [
             model.within_distance(lat: 1.5, lon: 3.1, meters: 1000),
@@ -110,6 +117,71 @@ RSpec.describe NodeDB::Spatial, :integration do
             expect(relation.map(&:id)).to eq(["near"])
             expect(relation.first.id).to eq("near")
             expect(relation.exists?).to be(true)
+          end
+        end
+      end
+
+      # Rails puts the order, the limit and the offset into a subquery of
+      # update_all and delete_all.
+      %w[spatial document_strict].each do |engine|
+        describe "bulk writes after order_by_distance on a #{engine} collection" do
+          let(:written) { "#{name}_w" }
+          let(:writable) do
+            tname = written
+            Class.new(ActiveRecord::Base) do
+              self.table_name = tname
+              def self.name = "TestWrittenPlace"
+              include NodeDB::Spatial
+            end
+          end
+          let(:ordered) { writable.order_by_distance(lat: 0, lon: 0) }
+
+          before do
+            conn.execute("CREATE COLLECTION #{written} (id TEXT PRIMARY KEY, geom GEOMETRY, label TEXT) WITH (engine='#{engine}')")
+            # The number is the distance rank. It differs from the id order and
+            # from the insert order: b, d, a, e, c is nearest first.
+            {"a" => 3, "c" => 5, "e" => 4, "b" => 1, "d" => 2}.each do |id, lon|
+              conn.execute("INSERT INTO #{written} (id, geom, label) VALUES ('#{id}', ST_Point(#{lon}, 0), 'n')")
+            end
+          end
+          after { conn.drop_collection(written, if_exists: true) }
+
+          def labels = conn.select_rows("SELECT id, label FROM #{written}").sort.to_h
+
+          let(:unchanged) { %w[a b c d e].to_h { |id| [id, "n"] } }
+
+          it "writes only the nearest rows under a limit" do
+            expect(ordered.limit(2).update_all(label: "z")).to eq(2)
+            expect(labels).to eq(unchanged.merge("b" => "z", "d" => "z"))
+            expect(ordered.limit(2).delete_all).to eq(2)
+            expect(labels.keys).to eq(%w[a c e])
+          end
+
+          it "applies an offset and a condition" do
+            expect(ordered.offset(1).limit(2).update_all(label: "z")).to eq(2)
+            expect(labels).to eq(unchanged.merge("a" => "z", "d" => "z"))
+            expect(ordered.where(label: "n").limit(2).delete_all).to eq(2)
+            expect(labels.keys).to eq(%w[a c d])
+            expect(ordered.offset(2).delete_all).to eq(1)
+            expect(labels.keys).to eq(%w[a d])
+          end
+
+          it "writes every row of the scope without a limit" do
+            expect(ordered.update_all(label: "z")).to eq(5)
+            expect(labels.values).to all(eq("z"))
+            expect(ordered.where(id: %w[a c]).delete_all).to eq(2)
+            expect(labels.keys).to eq(%w[b d e])
+            expect(ordered.delete_all).to eq(3)
+            expect(labels).to eq({})
+          end
+
+          it "raises after a spatial filter and changes no row" do
+            filtered = writable.within_distance(lat: 0, lon: 0, meters: 350_000).order_by_distance(lat: 0, lon: 0)
+            [filtered, filtered.limit(2), filtered.offset(1)].each do |relation|
+              expect { relation.update_all(label: "z") }.to raise_error(ActiveRecord::StatementInvalid)
+              expect { relation.delete_all }.to raise_error(ActiveRecord::StatementInvalid)
+            end
+            expect(labels).to eq(unchanged)
           end
         end
       end

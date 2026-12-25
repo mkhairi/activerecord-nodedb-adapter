@@ -71,6 +71,8 @@ and that row sorts last.
 
 `count` counts the rows, and that includes a row with no geometry. `ids`,
 `pluck`, `last`, `reverse_order`, `update_all` and `delete_all` work too.
+With `limit` or `offset`, the two writes change only the rows that the
+relation selects.
 
 ### Limits
 
