@@ -144,7 +144,7 @@ RSpec.describe "NodeDB::Graph input checks", :integration do
       after(:all) { NodedbHelper.connect! if NODEDB_AVAILABLE }
 
       it "raises for a nil or blank node id or type" do
-        [nil, "", "  "].each do |bad|
+        [nil, "", "  ", :" "].each do |bad|
           %i[graph_insert_edge graph_delete_edge].each do |helper|
             %i[from to type].each do |argument|
               args = {from: "a", to: "b", type: "l"}.merge(argument => bad)
@@ -197,7 +197,7 @@ RSpec.describe "NodeDB::Graph input checks", :integration do
       end
 
       it "raises for an edge type that is not a String or a Symbol" do
-        [1, 1.5, true, ["l"], :""].each do |type|
+        [1, 1.5, true, ["l"], :"", :" "].each do |type|
           %i[graph_insert_edge graph_delete_edge].each do |helper|
             expect { model.public_send(helper, from: "a", to: "b", type: type) }
               .to raise_error(ArgumentError, /\Atype:/)

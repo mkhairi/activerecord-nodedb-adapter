@@ -122,11 +122,11 @@ module NodeDB
 
       # NodeDB reads the quoted form of nil, `NULL`, as a name.
       def graph_name!(argument, value)
-        raise ArgumentError, "#{argument}: must not be nil or blank" if value.blank?
+        raise ArgumentError, "#{argument}: must not be nil or blank" if value.blank? || value.to_s.blank?
       end
 
       def graph_type!(type)
-        return if (type.is_a?(String) || type.is_a?(Symbol)) && !type.blank?
+        return if (type.is_a?(String) || type.is_a?(Symbol)) && !type.to_s.blank?
 
         raise ArgumentError, "type: must be a non-blank String or Symbol, got #{type.inspect}"
       end

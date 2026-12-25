@@ -28,13 +28,19 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   returned `[]`.
 - **Breaking**: the spatial helpers raise `ArgumentError` for a coordinate,
   distance or box value that is not a finite number, and for an `as:` that is
-  not a bare identifier. Before, `nil` became 0.0.
+  not a bare identifier. Before, `nil` and `""` became 0.0, and `"3.1abc"`
+  became 3.1.
+- **Breaking**: `attribute :name, :json` uses the adapter's JSON type, as a
+  `JSON` column does. An assigned String that holds JSON is parsed. Before, it
+  was stored as a JSON string. Stored text that is not valid JSON reads as the
+  String. Before, it read as `nil`.
 
 ### Fixed
 
 - An in-place change of a JSON column is saved over the native transport. This
   covers a nested Hash key, an Array `<<` and a `store_accessor` write. Before,
-  `save!` sent no UPDATE and raised nothing.
+  `save!` sent no UPDATE and raised nothing. It also covers a column that the
+  model declares with `attribute :name, :json`.
 - An in-place change of a vector element is saved. Before, `save!` sent no
   UPDATE on both transports.
 - A `BigDecimal` or `Rational` `weight` of `graph_insert_edge` is stored as a

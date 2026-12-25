@@ -198,6 +198,50 @@ RSpec.describe "In-place changes of a JSON column", :integration do
         record.save!
         expect(model.find("a").payload).to eq(expected.merge("colour" => "red"))
       end
+
+      it "saves an in-place change of a declared :json attribute on a strict column" do
+        conn.execute("CREATE COLLECTION #{name} (id TEXT PRIMARY KEY, payload JSON) WITH (engine='document_strict')")
+        model.attribute :payload, :json
+        model.create!(id: "a", payload: {"h" => {"k" => 1}})
+
+        record = model.find("a")
+        record.payload["h"]["k"] = 2
+        record.save!
+
+        expect(model.find("a").payload).to eq("h" => {"k" => 2})
+      end
+
+      it "saves an in-place change of a declared :json attribute on a schemaless collection" do
+        conn.create_collection(name)
+        model.primary_key = "id"
+        model.attribute :id, :string
+        model.attribute :payload, :json
+        record = model.create!(id: "a", payload: {"h" => {"k" => 1}})
+
+        record.payload["h"]["k"] = 2
+        record.save!
+        record = model.find("a")
+        expect([record.payload, record.changed?]).to eq([{"h" => {"k" => 2}}, false])
+
+        record.payload["h"]["k"] = 3
+        record.save!
+        expect(model.find("a").payload).to eq("h" => {"k" => 3})
+      end
+
+      it "reads unparseable stored text of a declared :json attribute as the String" do
+        conn.create_collection(name)
+        model.primary_key = "id"
+        model.attribute :id, :string
+        model.attribute :payload, :json
+        conn.execute("INSERT INTO #{name} (id, payload) VALUES ('a', 'not json')")
+
+        record = model.find("a")
+        expect([record.payload, record.changed?]).to eq(["not json", false])
+
+        record.payload << "!"
+        record.save!
+        expect(model.find("a").payload).to eq("not json!")
+      end
     end
   end
 end

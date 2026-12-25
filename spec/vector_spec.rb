@@ -56,6 +56,17 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::Type::Vector do
     end
   end
 
+  # A change of the result must not change the value that Rails holds as stored.
+  it "returns a copy of a serialized vector from cast and deserialize" do
+    vector = described_class.new
+    data = vector.serialize([1.0, 2.0])
+
+    vector.cast(data) << 3.0
+    vector.deserialize(data) << 4.0
+
+    expect(data.values).to eq([1.0, 2.0])
+  end
+
   # The native transport sends a stored array already decoded.
   it "reads a stored Array without the input checks" do
     expect(described_class.new.deserialize([1, nil])).to eq([1.0, 0.0])
