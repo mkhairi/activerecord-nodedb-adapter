@@ -5,7 +5,7 @@ compatible with PostGIS function names.
 
 > **Status on NodeDB 0.7.2 (`6dc90172e`):** geometry writes, the read
 > accessors (`ST_AsText`, `ST_X`, `ST_Y`) and the three helpers below work
-> over pgwire and native. Some relation methods raise. See
+> over pgwire and native. Some relation methods raise on the two filters. See
 > [Limits](#limits).
 
 ## Setup
@@ -61,7 +61,7 @@ parentheses:
 
 ```sql
 SELECT * FROM places WHERE ST_DWithin(geom, ST_Point(-73.98, 40.75), 1000.0)
-SELECT *, ST_Distance(geom, ST_Point(-73.98, 40.75)) AS distance FROM places ORDER BY distance ASC LIMIT 10
+SELECT *, ST_Distance(geom, ST_Point(-73.98, 40.75)) AS distance FROM places ORDER BY ST_Distance(geom, ST_Point(-73.98, 40.75)) ASC LIMIT 10
 SELECT * FROM places WHERE ST_Intersects(geom, ST_MakeEnvelope(-74.0, 40.7, -73.9, 40.8))
 ```
 
@@ -69,18 +69,22 @@ SELECT * FROM places WHERE ST_Intersects(geom, ST_MakeEnvelope(-74.0, 40.7, -73.
 It is a String, so call `to_f` on it. It is `nil` for a row with no geometry,
 and that row sorts last.
 
+`count` counts the rows, and that includes a row with no geometry. `ids`,
+`pluck`, `last`, `reverse_order`, `update_all` and `delete_all` work too.
+
 ### Limits
 
-Measured on `6dc90172e` over pgwire and native, on spatial,
-document_strict and columnar collections.
+Measured over pgwire and native, on spatial, document_strict and columnar
+collections. The filter column is from `6dc90172e`. The `order_by_distance`
+column is from released 0.7.2 and `9d7f4d910`.
 
-| Call | `within_bbox`, `within_distance` | `order_by_distance` |
+| Call | `within_bbox`, `within_distance` | `order_by_distance` without a filter |
 |------|----------------------------------|---------------------|
 | load, `limit`, `exists?`, `size` on a loaded relation | works | works |
-| `count` | raises | raises |
+| `count` | raises | works |
 | `count(:id)`, `size` on an unloaded relation | raises | works |
 | `distinct` | raises | works |
-| `pluck(:id)` | works | raises |
+| `pluck(:id)` | works | works |
 
 The calls that raise give `ActiveRecord::StatementInvalid`. To count rows,
 use a call that works:
@@ -88,8 +92,19 @@ use a call that works:
 ```ruby
 Place.within_bbox(min_lon: -74.0, min_lat: 40.7, max_lon: -73.9, max_lat: 40.8).pluck(:id).size
 Place.within_distance(lat: 40.75, lon: -73.98, meters: 1000).pluck(:id).size
-Place.order_by_distance(lat: 40.75, lon: -73.98).count(:id)
 ```
+
+A filter and `order_by_distance` together load, and `first` and `exists?`
+work. `ids`, `pluck`, `count`, `update_all` and `delete_all` raise on that
+combination. To read the keys in distance order, load the records:
+
+```ruby
+Place.within_distance(lat: 40.75, lon: -73.98, meters: 1000)
+  .order_by_distance(lat: 40.75, lon: -73.98)
+  .map(&:id)
+```
+
+A `group` on an `order_by_distance` relation raises.
 
 `within_bbox`:
 

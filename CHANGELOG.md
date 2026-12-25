@@ -12,6 +12,9 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ### Added
 
+- `group_by_bucket(interval, column: :timestamp)` on a `NodeDB::Timeseries`
+  model. It groups by `time_bucket`, so `count`, `sum`, `average`, `minimum`
+  and `maximum` work without raw SQL. The keys are Times.
 - `create_rls_policy` and `drop_rls_policy` for NodeDB row policies. `change`
   can reverse both. A drop needs `using:` for that. See `docs/row_policies.md`.
 - `schema.rb` writes a comment for each row policy of a dumped collection.
@@ -46,6 +49,11 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ### Fixed
 
+- `count`, `ids` and `pluck` work on an `order_by_distance` relation. Before,
+  they raised. The order now repeats the distance expression. `count` includes
+  rows with no geometry. `update_all` and `delete_all` work too, so a call
+  that raised can now change rows. After `within_distance` or `within_bbox`,
+  `count`, `ids`, `pluck`, `update_all` and `delete_all` still raise.
 - An in-place change of a JSON column is saved over the native transport. This
   covers a nested Hash key, an Array `<<` and a `store_accessor` write. Before,
   `save!` sent no UPDATE and raised nothing. It also covers a column that the

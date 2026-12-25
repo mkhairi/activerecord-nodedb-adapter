@@ -57,6 +57,63 @@ RSpec.describe NodeDB::Spatial, :integration do
         end
       end
 
+      describe "order_by_distance" do
+        let(:ordered) { model.order_by_distance(lat: 1.5, lon: 3.1) }
+
+        before do
+          conn.execute("INSERT INTO #{name} (id, geom) VALUES ('far', ST_MakePoint(5.0, 5.0))")
+          conn.execute("INSERT INTO #{name} (id) VALUES ('none')")
+        end
+
+        it "returns every column and the distance, nearest first" do
+          expect(ordered.map { |r| r.attributes.keys }).to all(eq(%w[id geom distance]))
+          expect(ordered.map(&:id)).to eq(%w[near far none])
+          expect(ordered.map { |r| r["distance"]&.to_f }).to match([0.0, be > 0, nil])
+        end
+
+        it "counts the rows, with and without a column" do
+          expect(ordered.count).to eq(3)
+          expect(ordered.size).to eq(3)
+          expect(ordered.count(:id)).to eq(3)
+          expect(ordered.limit(2).count).to eq(2)
+          expect(ordered.distinct.count).to eq(3)
+          expect(ordered.select(:id).count).to eq(3)
+          expect(ordered.where(id: %w[near far]).count).to eq(2)
+          expect(ordered.where(id: "nothing").count).to eq(0)
+          expect(ordered.none.count).to eq(0)
+          expect(ordered.count { |r| r.id == "far" }).to eq(1)
+          # The row 'none' has no geometry.
+          expect(ordered.reselect(:geom).count).to eq(2)
+        end
+
+        it "reads the keys in distance order" do
+          expect(ordered.ids).to eq(%w[near far none])
+          expect(ordered.pluck(:id)).to eq(%w[near far none])
+          expect(ordered.limit(2).pluck(:id)).to eq(%w[near far])
+        end
+
+        it "works with the other relation methods" do
+          expect(ordered.first.id).to eq("near")
+          expect(ordered.last.id).to eq("none")
+          expect(ordered.exists?).to be(true)
+          expect(ordered.where(id: %w[far none]).map(&:id)).to eq(%w[far none])
+          expect(ordered.select(:id).map { |r| r.attributes.keys }).to all(eq(%w[id geom distance]))
+          expect(ordered.reselect(:id).map(&:id)).to eq(%w[near far none])
+        end
+
+        it "loads and tests rows after a spatial filter" do
+          [
+            model.within_distance(lat: 1.5, lon: 3.1, meters: 1000),
+            model.within_bbox(**box)
+          ].each do |filtered|
+            relation = filtered.order_by_distance(lat: 1.5, lon: 3.1)
+            expect(relation.map(&:id)).to eq(["near"])
+            expect(relation.first.id).to eq("near")
+            expect(relation.exists?).to be(true)
+          end
+        end
+      end
+
       it "raises for an as: that is not a bare identifier" do
         [nil, "body title", "a-b"].each do |as|
           expect { model.order_by_distance(lat: 1.5, lon: 3.1, as: as) }.to raise_error(ArgumentError, /\Aas:/)

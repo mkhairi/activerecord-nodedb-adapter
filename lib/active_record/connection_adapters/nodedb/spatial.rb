@@ -10,6 +10,17 @@ module NodeDB
   module Spatial
     extend ActiveSupport::Concern
 
+    # Without a column, Rails puts the select list and its alias inside
+    # COUNT, which NodeDB rejects. `count(:all)` leaves the list out. A
+    # `reselect` removes the distance, and then Rails counts as usual.
+    module CountRows # :nodoc:
+      def count(column_name = nil)
+        return super if block_given? || column_name || select_values.none? { |v| v.to_s.start_with?("*, ST_Distance(") }
+
+        super(:all)
+      end
+    end
+
     class_methods do
       def within_distance(lat:, lon:, meters:, column: :geom)
         lat = spatial_number!(:lat, lat)
@@ -28,7 +39,10 @@ module NodeDB
         end
         col = with_connection { |conn| conn.quote_column_name(column) }
         expr = NodeDB::SQL::Spatial.distance_expr(column: col, lat: lat, lon: lon, as: as)
-        select("*, #{expr}").order(as)
+        # ORDER BY repeats the expression, because `pluck` and `count`
+        # replace the select list.
+        distance = Arel.sql(expr.delete_suffix(" AS #{as}"))
+        select("*, #{expr}").order(distance.asc).extending(CountRows)
       end
 
       def within_bbox(min_lon:, min_lat:, max_lon:, max_lat:, column: :geom)

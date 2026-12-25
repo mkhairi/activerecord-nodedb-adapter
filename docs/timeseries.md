@@ -31,12 +31,41 @@ Metric.since(1.hour.ago).until_time(30.minutes.ago)
 # Combine with standard AR scopes
 Metric.since(1.day.ago).where(host: "web-01").order(:timestamp)
 
+# One calculation per bucket. See group_by_bucket below.
+Metric.since(1.day.ago).group_by_bucket("1 hour").average(:cpu)
+
 # time_bucket — returns a SQL fragment for use in select/group
 Metric.select(Metric.time_bucket("5 minutes"))
       .select("host, AVG(cpu) AS avg_cpu")
       .group("bucket, host")
       .order("bucket")
 ```
+
+## group_by_bucket
+
+`group_by_bucket(interval, column: :timestamp)` returns a relation that is
+grouped by `time_bucket`. Call a calculation on it: `count`, `sum`,
+`average`, `minimum` or `maximum`. The result is a Hash with a `Time` key in
+UTC for each bucket.
+
+```ruby
+Metric.group_by_bucket("1 hour").average(:cpu)
+# => { 2026-05-09 10:00:00 UTC => 0.5, 2026-05-09 09:00:00 UTC => 0.8 }
+
+Metric.group(:host).group_by_bucket("5 minutes").count
+# => { ["web-01", 2026-05-09 10:00:00 UTC] => 1, ... }
+```
+
+- The order of the keys is not fixed. Use `.sort.to_h` for time order.
+- A bucket with no rows has no key. `{}` means that no row matches.
+- Loading the relation itself raises, because it selects every column.
+- `column:` must hold a time: a `TIMESTAMP` column, or a `BIGINT` column of
+  epoch milliseconds. A column with upper-case letters raises. A number
+  column that holds no time gives wrong keys and no error.
+- A NULL value has the key `nil`. On released 0.7.2, a NULL `TIMESTAMP` in a
+  timeseries collection reads as 1970-01-01 and goes into that bucket.
+- The interval follows the `time_bucket` rule below. NodeDB rejects an
+  interval that it cannot read, such as `"1 month"` or `"0"`.
 
 ## SQL emitted (simplified)
 
@@ -56,3 +85,5 @@ Metric.time_bucket("5 minutes", as: :window)  # time_bucket('5 minutes', timesta
 
 The interval holds only digits, letters and spaces, with at least one
 digit or letter. `as:` is a bare identifier. Anything else raises `ArgumentError`.
+The same interval rule applies to `group_by_bucket`, and its `column:` is a
+bare identifier.
