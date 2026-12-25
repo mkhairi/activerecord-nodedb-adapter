@@ -193,6 +193,10 @@ RSpec.describe NodeDB::Spatial, :integration do
           expect(rows).to eq([["far", "o1"], ["near", "o1"]])
         end
 
+        it "raises on a dup too" do
+          expect { ordered.joins(:owner).dup.to_a }.to raise_error(ArgumentError, /preload/)
+        end
+
         it "reads the ids of the model through a join" do
           [ordered.eager_load(:owner), ordered.joins(:owner), ordered.left_joins(:owner)].each do |relation|
             expect(relation.ids).to eq(%w[near far])

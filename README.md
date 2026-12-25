@@ -170,6 +170,8 @@ Article.search_vector(:embedding, query_embedding, limit: 10)
 # => [{ "surrogate" => 12, "distance" => 0.043 }, ...]
 
 Article.where(tenant_id: 1).search_vector(:embedding, query_embedding)  # applies the scope
+
+Article.nearest_vector(query_embedding, limit: 10)  # records with search_distance
 ```
 
 The result rows expose NodeDB's internal surrogate IDs and the distance
@@ -294,6 +296,9 @@ Post.fts_search("machine learning", limit: 20)
 Post.fts_search("nural networks", fuzzy: true)
 Post.where(tenant_id: 1).fts_search("machine learning")  # applies the scope
 ```
+
+The result is a relation of records with `search_score`, best match first. See
+[`docs/full_text_search.md`](docs/full_text_search.md).
 
 ### Bitemporal collections
 

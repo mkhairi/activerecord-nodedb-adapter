@@ -12,6 +12,8 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ### Added
 
+- `nearest_vector(column = nil, embedding, limit:)` returns a relation of
+  records, nearest first, with `search_distance`.
 - `group_by_bucket(interval, column: :timestamp)` on a `NodeDB::Timeseries`
   model. It groups by `time_bucket`, so `count`, `sum`, `average`, `minimum`
   and `maximum` work without raw SQL. The keys are Times.
@@ -31,6 +33,39 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ### Changed
 
+- **Breaking**: `fts_search` returns a relation of records, best match first,
+  with `search_score`. Before, it returned `[{"id" => "a"}]` in no ranked order.
+
+  ```ruby
+  # Before
+  ids = Post.fts_search("solar").map { |row| row["id"] }
+  posts = Post.where(id: ids)
+
+  # After
+  posts = Post.fts_search("solar")
+  ids = posts.ids
+  ```
+
+  `row["id"]` still reads the id of a record. A relation is lazy, so an error
+  from NodeDB raises when it loads. A `select` of the scope is kept.
+- **Breaking**: `fts_search` raises `ArgumentError` for a scope with an order.
+  Before, it kept the order.
+- **Breaking**: the `column:` of `fts_search` must be declared with
+  `fts_column`, and its letter case is exact. Without `column:`, the first
+  declared column is searched.
+- **Breaking**: on the relation of `nearest_sparse` and `hybrid_search`, `sum`,
+  `average`, `minimum`, `maximum`, `group`, `distinct.pluck`, `distinct.pick`,
+  `distinct.count(:column)`, `count("DISTINCT column")`, `unscope(:order)`,
+  `except(:order)`, `only` without the order, and a merge into an ordered or
+  offset relation raise `ArgumentError`. Before, they read or wrote rows outside
+  the ranking, or returned duplicates. For `unscope`, `except`, `only` and a
+  merge, the error raises when the relation runs. `fts_search` and
+  `nearest_vector` do the same.
+- **Breaking**: `preload` and `includes` of an association whose scope is
+  `nearest_sparse` or `hybrid_search` raise `ArgumentError` for more than one
+  owner. Before, one `limit:` counted the rows of all owners, so an owner got
+  too few rows. `fts_search` and `nearest_vector` do the same.
+- **Breaking**: `search_vector` accepts only a plain column name.
 - **Breaking**: `NodeDB::Bitemporal.as_of` returns a read-only
   `ActiveRecord::Relation`, not an Array of hashes. A row is a model record, so
   values have the model types. `row["status"]` still works. Hash methods such
@@ -48,7 +83,6 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 - **Breaking**: over the native transport, an `as_of` record of a schemaless
   collection returns numbers, booleans and arrays as Strings, as plain reads do.
   The hashes kept their types.
-- **Breaking**: `search_vector` and `fts_search` accept only a plain column name.
 - **Breaking**: `limit:` of `search_vector` and `fts_search` must be a positive
   Integer. A String such as `"10"`, `nil` or `0` raises `ArgumentError`.
   Convert a request parameter with `Integer()` first.
@@ -90,6 +124,13 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ### Fixed
 
+- `pick` of an SQL expression on the relation of `nearest_sparse` and
+  `hybrid_search` reads the best row. Before, it read the row that LIMIT 1 put
+  first.
+- A `dup` of the relation of `nearest_sparse` or `hybrid_search` keeps the
+  checks of the relation. Before, it had none of them.
+- `async_count` on the relation of `nearest_sparse` and `hybrid_search` counts
+  the rows of the relation.
 - `count`, `ids` and `pluck` work on an `order_by_distance` relation. Before,
   they raised. The order now repeats the distance expression. `count` includes
   rows with no geometry. `update_all` and `delete_all` work too, so a call

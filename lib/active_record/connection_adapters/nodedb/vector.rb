@@ -1,3 +1,5 @@
+require_relative "search_score"
+
 module NodeDB
   # Include in an ActiveRecord model whose collection has a vector index.
   #
@@ -7,8 +9,10 @@ module NodeDB
   #   end
   #
   #   Article.search_vector(:embedding, my_embedding, limit: 10)
+  #   Article.nearest_vector(:embedding, my_embedding, limit: 10)  # records
   module Vector
     extend ActiveSupport::Concern
+    include SearchScore
 
     included do
       class_attribute :_vector_columns, default: {}
@@ -17,6 +21,21 @@ module NodeDB
     class_methods do
       def vector_column(name, dim:, metric: :cosine)
         self._vector_columns = _vector_columns.merge(name.to_sym => {dim: dim, metric: metric})
+      end
+
+      # Returns a relation of records, nearest first. `search_distance` is the
+      # distance. The search applies the scope it is called on. `column` defaults
+      # to the only declared column.
+      def nearest_vector(column = nil, embedding, limit:) # standard:disable Style/OptionalArguments
+        relation = NodeDB::RowScope.check_ranked(all, "nearest_vector")
+        column = NodeDB::SearchScore.column!(column, _vector_columns.keys, "vector_column", "column")
+        limit = NodeDB::SearchScore.limit!(limit)
+        # This call checks the embedding.
+        NodeDB::SQL::Vector.search(table: table_name, column: column, embedding: embedding, limit: limit)
+        floats = Array(embedding).map { |v| Float(v) }.join(", ")
+
+        distance = with_connection { |conn| "vector_distance(#{conn.quote_column_name(column)}, ARRAY[#{floats}])" }
+        NodeDB::SearchScore.rank(relation, distance, limit: limit, direction: "ASC", as: NodeDB::SearchScore::DISTANCE)
       end
 
       # Returns an Array of Hashes with keys "id", "surrogate", "distance".

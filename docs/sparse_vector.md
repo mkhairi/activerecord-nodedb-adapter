@@ -73,12 +73,47 @@ lock, a CTE, or `includes` with references raises `ArgumentError`.
 
 - **`where` after the search** filters before the ranking. It cannot return
   rows outside the scope.
-- **`count`, `size`, `exists?`, `first`, `second`, `take`, `pick`, `pluck`,
-  `ids`** agree with the records of the relation.
-- **`offset`, `reorder`, `find_each` and `in_batches`** raise. NodeDB ranks only
-  `limit:` rows, so a later page is short. Use a larger `limit:`.
-- **`sum` and the other aggregates** do not read the ranked rows. Use
-  `hits.sum { ... }`.
+- **`count`, `size`, `exists?`, `any?`, `first`, `second`, `last`, `take`,
+  `pick`, `pluck`, `ids`** agree with the records of the relation.
+- **`exists?(id)`, `find` and `find_by`** filter before the ranking, as `where`
+  does. They can match a row that `limit:` leaves out.
+- **`limit`** after the search replaces `limit:`.
+- **`unscope(:limit)`** returns every row of the scope that the search matches,
+  ranked. With `hybrid_search` NodeDB raises instead.
+- **`update_all`, `delete_all` and `destroy_all`** write only to the rows of the
+  relation.
+- **`order`** after the search sorts ties only.
+- **`offset`, `reorder`, `find_each` and `in_batches`** raise `ArgumentError`.
+  NodeDB ranks only `limit:` rows, so a later page is short. Use a larger
+  `limit:`.
+- **`unscope(:order)`, `except(:order)`, `only(:where, :limit)` and a merge into
+  an ordered or offset relation** raise `ArgumentError` when the relation runs.
+- **`sum`, `average`, `minimum` and `maximum`** raise `ArgumentError`, because
+  they read rows outside the ranking. Use `hits.sum { ... }`.
+- **`group`** raises `ArgumentError`.
+- **`distinct.pluck`, `distinct.pick`, `distinct.count(:column)` and
+  `count("DISTINCT column")`** raise `ArgumentError`. Use `hits.pluck(...).uniq`.
+- **`reverse_order`** raises `ActiveRecord::IrreversibleOrderError`.
+- **`or`** joins two searches that differ only in their conditions. With a plain
+  relation it raises `ArgumentError`.
+- **Two searches must not be merged.** Both orders stay, and the second `limit:`
+  wins.
+- **`Other.joins(:docs).merge(hits)`** with `nearest_vector` gives `Other`
+  records with the columns of `Doc`, `id` included. With the other searches
+  NodeDB raises.
+- **A search as the scope of a `has_many` or `has_one`** works for one owner.
+  `preload` and `includes` of several owners raise `ArgumentError`, because one
+  statement applies `limit:` to the rows of all owners. Read the association of
+  each owner.
+- **`eager_load` and `joins` of that association** drop the ranking and `limit:`,
+  as Rails does for each scope with a limit. With `nearest_vector`,
+  `nearest_sparse` and `hybrid_search` they return every row of the owner. With
+  `fts_search` NodeDB raises.
+- **`has_many :through`** over that association drops `limit:` too. With
+  `nearest_vector` it returns rows, nearest first. With the other searches
+  NodeDB raises.
+- **`unscope(:select)`** drops the score, and the records can carry extra fields
+  from the server.
 - **The relation as a subquery** needs one column. `Doc.where(id: hits)`
   raises `ActiveRecord::StatementInvalid`. `Doc.where(id: hits.reselect(:id))`
   gives the rows of `hits`, without their order, and so does `delete_all` on it.

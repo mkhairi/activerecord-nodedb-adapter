@@ -198,10 +198,98 @@ RSpec.shared_examples "a ranked search" do
     end
   end
 
+  it "raises for an aggregate, a group, unscope(:order) and a distinct pluck" do
+    relation = search(doc.all, limit: 2)
+
+    expect { relation.maximum(:id) }.to raise_error(ArgumentError, /compute maximum/)
+    expect { relation.sum(:tenant) }.to raise_error(ArgumentError, /compute sum/)
+    expect { relation.group(:tenant) }.to raise_error(ArgumentError, /cannot group/)
+    expect { relation.unscope(:order).to_a }.to raise_error(ArgumentError, /order/)
+    expect { relation.except(:order).update_all(body: "x") }.to raise_error(ArgumentError, /order/)
+    expect { relation.distinct.pluck(:tenant) }.to raise_error(ArgumentError, /pluck distinct/)
+    expect { relation.distinct.pick(:tenant) }.to raise_error(ArgumentError, /pluck distinct/)
+    expect { relation.distinct.count(:tenant) }.to raise_error(ArgumentError, /pluck distinct/)
+    expect(relation.count(:body)).to eq(2)
+  end
+
   it "raises for a later offset, a new order and batches" do
     expect { search(doc.all).offset(1) }.to raise_error(ArgumentError, /offset/)
     expect { search(doc.all).reorder(:id) }.to raise_error(ArgumentError, /order/)
     expect { search(doc.all).find_each { nil } }.to raise_error(ArgumentError, /batches/)
+  end
+
+  # Rails calls except(:order) on the scope of an association.
+  it "is the scope of a has_many, which preload reads too" do
+    find = method(:search)
+    doc.has_many :peers, -> { find.call(self) }, class_name: "RankedDoc", primary_key: :tenant, foreign_key: :tenant
+    expected = {"a" => search(doc.where(tenant: "t1")).ids, "b" => search(doc.where(tenant: "t2")).ids}
+
+    expect(expected.values).to all(be_any)
+    expected.each do |id, ids|
+      expect(doc.find(id).peers.map(&:id)).to eq(ids)
+      expect(doc.find(id).peers.count).to eq(ids.size)
+    end
+    # RefuseRankedPreload patches a private Rails class. This fails if Rails
+    # renames the method.
+    [:preload, :includes].each do |loader|
+      expect { doc.where(id: %w[a b]).public_send(loader, :peers).to_a }.to raise_error(ArgumentError, /cannot preload 2 keys/)
+      expected.each do |id, ids|
+        expect(doc.where(id: id).public_send(loader, :peers).first.peers.map(&:id)).to eq(ids)
+      end
+    end
+  end
+
+  # The owner has its own table. NodeDB gets an eager_load of a table with
+  # itself wrong.
+  it "returns every row of the owner to eager_load and joins, as docs/sparse_vector.md says" do
+    owners = "#{name}_o"
+    conn.create_collection(owners, engine: :document_strict, id: false) { |t| t.text :id, primary_key: true }
+    conn.execute("INSERT INTO #{owners} (id) VALUES ('t2')")
+    table = owners
+    owner = stub_const("RankedOwner", Class.new(ActiveRecord::Base) do
+      self.table_name = table
+      self.primary_key = "id"
+    end)
+    doc
+    find = method(:search)
+    owner.has_many :docs, -> { find.call(self, limit: 1) }, class_name: "RankedDoc", foreign_key: "tenant"
+
+    expect(owner.find("t2").docs.to_a.size).to eq(1)
+    expect(owner.eager_load(:docs).to_a.first.docs.map(&:id)).to match_array(%w[b c d])
+    expect(owner.joins(:docs).to_a.size).to eq(3)
+  ensure
+    conn.drop_collection(owners, if_exists: true)
+  end
+
+  it "raises for a write without the order, with or without a limit, and writes nothing" do
+    relation = -> { search(doc.all, limit: 2) }
+
+    expect { relation.call.unscope(:order, :limit).update_all(body: "x") }.to raise_error(ArgumentError, /change its order/)
+    expect { relation.call.only(:where).delete_all }.to raise_error(ArgumentError, /change its order/)
+    expect(doc.where(body: "x").count).to eq(0)
+    expect(doc.count).to eq(5)
+  end
+
+  it "keeps its checks on a dup" do
+    relation = search(doc.all, limit: 2)
+
+    expect { relation.dup.only(:where, :limit).update_all(body: "x") }.to raise_error(ArgumentError, /change its order/)
+    expect { relation.dup.maximum(:id) }.to raise_error(ArgumentError, /compute maximum/)
+    expect(doc.where(body: "x").count).to eq(0)
+  end
+
+  it "raises for only(:where, :limit) and a merge into an ordered or offset relation, and writes nothing" do
+    relation = -> { search(doc.all, limit: 2) }
+
+    {
+      relation.call.only(:where, :limit) => /change its order/,
+      doc.order(:id).merge(relation.call) => /change its order/,
+      doc.offset(1).merge(relation.call) => /apply an offset/
+    }.each do |other, message|
+      expect { other.to_a }.to raise_error(ArgumentError, message)
+      expect { other.update_all(body: "x") }.to raise_error(ArgumentError, message)
+    end
+    expect(doc.where(body: "x").count).to eq(0)
   end
 
   it "raises for a limit that is not a positive Integer" do

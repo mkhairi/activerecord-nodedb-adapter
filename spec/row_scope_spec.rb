@@ -74,20 +74,21 @@ RSpec.describe "row helpers on a scope", :integration do
       after { conn.drop_collection(name, if_exists: true) }
 
       it "fts_search returns only the rows of a where" do
-        expect(ids(post.where(tenant: "t2").fts_search("solar"))).to contain_exactly("b", "c")
-        expect(ids(post.where(tenant: "t1").or(post.where(id: "c")).fts_search("solar"))).to contain_exactly("a", "c")
+        expect(post.where(tenant: "t2").fts_search("solar").ids).to contain_exactly("b", "c")
+        expect(post.where(tenant: "t1").or(post.where(id: "c")).fts_search("solar").ids).to contain_exactly("a", "c")
         expect(post.where(tenant: "t2").fts_search("solar", limit: 1).size).to eq(1)
       end
 
       it "fts_search applies a default_scope and none, and unscoped removes the scope" do
-        expect(ids(tenant_post.fts_search("solar"))).to contain_exactly("b", "c")
-        expect(post.none.fts_search("solar")).to eq([])
-        expect(ids(tenant_post.unscoped { tenant_post.fts_search("solar") })).to contain_exactly("a", "b", "c")
-        expect(ids(post.fts_search("solar"))).to contain_exactly("a", "b", "c")
+        expect(tenant_post.fts_search("solar").ids).to contain_exactly("b", "c")
+        expect(post.none.fts_search("solar").to_a).to eq([])
+        expect(tenant_post.unscoped { tenant_post.fts_search("solar") }.ids).to contain_exactly("a", "b", "c")
+        expect(post.fts_search("solar").ids).to contain_exactly("a", "b", "c")
       end
 
-      it "fts_search keeps the order of the scope" do
-        expect(ids(post.where(tenant: "t2").order(id: :desc).fts_search("solar"))).to eq(%w[c b])
+      it "fts_search raises for an order of the scope" do
+        expect { post.where(tenant: "t2").order(id: :desc).fts_search("solar") }
+          .to raise_error(ArgumentError, /cannot apply the order of the scope/)
       end
 
       it "search_vector returns only the rows of a where, nearest first" do
@@ -112,7 +113,7 @@ RSpec.describe "row helpers on a scope", :integration do
 
       it "keeps a literal OR in the scope apart from the search and from filter:" do
         or_scopes(post, [:id, "a"], [:tenant, "t2"]).each do |scope|
-          expect(ids(scope.fts_search("wind"))).to eq(["c"])
+          expect(scope.fts_search("wind").ids).to eq(["c"])
           expect(ids(scope.search_vector(:embedding, query, filter: "id = 'c'"))).to eq(["c"])
           expect(ids(scope.search_vector(:embedding, query, filter: "id = 'b' OR id = 'c'"))).to eq(%w[b c])
         end
@@ -121,7 +122,6 @@ RSpec.describe "row helpers on a scope", :integration do
       it "ignores a select in the scope" do
         scope = post.where(tenant: "t2").select(:body)
 
-        expect(scope.fts_search("wind")).to eq([{"id" => "c"}])
         expect(ids(scope.search_vector(:embedding, query, limit: 1))).to eq(["b"])
         expect(ids(post.select(:body).search_vector(:embedding, query, limit: 1))).to eq(["a"])
       end
@@ -156,9 +156,9 @@ RSpec.describe "row helpers on a scope", :integration do
       it "an STI subclass finds only its own rows" do
         news = stub_const("ScopeNews", Class.new(post))
 
-        expect(ids(news.fts_search("solar"))).to eq(["b"])
+        expect(news.fts_search("solar").map(&:id)).to eq(["b"])
         expect(ids(news.search_vector(:embedding, query))).to eq(["b"])
-        expect(news.where(tenant: "t1").fts_search("solar")).to eq([])
+        expect(news.where(tenant: "t1").fts_search("solar").to_a).to eq([])
       end
     end
 

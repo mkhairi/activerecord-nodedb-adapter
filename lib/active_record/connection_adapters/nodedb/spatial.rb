@@ -21,6 +21,9 @@ module NodeDB
         super(:all)
       end
 
+      # `dup` copies no singleton module, so the copy has none of these checks.
+      def dup = clone
+
       private
 
       def distance_selected?
