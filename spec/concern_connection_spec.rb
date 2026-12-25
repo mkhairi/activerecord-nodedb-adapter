@@ -97,7 +97,8 @@ RSpec.describe "Model concerns and the connection lease", :integration do
 
       after(:all) { NodedbHelper.connect! if NODEDB_AVAILABLE }
 
-      it "Spatial within_distance finds a point across the antimeridian" do
+      # Needs a server newer than 0.7.2: ST_DWithin matches across the antimeridian.
+      it "Spatial within_distance finds a point across the antimeridian", :needs_unreleased_server do
         conn.execute("CREATE COLLECTION #{name} (id TEXT PRIMARY KEY, geom GEOMETRY) WITH (engine='spatial')")
         conn.execute("INSERT INTO #{name} (id, geom) VALUES " \
           "('across', ST_MakePoint(-179.0, 0.0)), ('same', ST_MakePoint(178.0, 0.0)), " \

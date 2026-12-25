@@ -343,7 +343,8 @@ RSpec.describe "Index reflection", :integration do
         end
       end
 
-      it "R5 recovers from a failed unique add_index" do
+      # Needs a server newer than 0.7.2: a failed unique index does not stay listed.
+      it "R5 recovers from a failed unique add_index", :needs_unreleased_server do
         conn.execute("INSERT INTO #{table} (id, a) VALUES ('1', 'x')")
         conn.execute("INSERT INTO #{table} (id, a) VALUES ('2', 'x')")
         name = "u_#{suffix}"
@@ -356,7 +357,8 @@ RSpec.describe "Index reflection", :integration do
         expect { conn.execute("INSERT INTO #{table} (id, a) VALUES ('3', 'x')") }.to raise_error(ActiveRecord::RecordNotUnique)
       end
 
-      it "R5 records the version of a migration whose unique index fails at COMMIT" do
+      # Needs a server newer than 0.7.2: a failed unique index does not stay listed.
+      it "R5 records the version of a migration whose unique index fails at COMMIT", :needs_unreleased_server do
         insert_duplicates
         version = 20261224000001
 
@@ -367,7 +369,8 @@ RSpec.describe "Index reflection", :integration do
         end
       end
 
-      it "R5 can run a unique index migration again with disable_ddl_transaction!" do
+      # Needs a server newer than 0.7.2: a failed unique index does not stay listed.
+      it "R5 can run a unique index migration again with disable_ddl_transaction!", :needs_unreleased_server do
         insert_duplicates
         version = 20261224000002
 
