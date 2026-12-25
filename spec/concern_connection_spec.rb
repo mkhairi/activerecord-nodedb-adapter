@@ -120,7 +120,7 @@ RSpec.describe "Model concerns and the connection lease", :integration do
     conn.execute("INSERT INTO #{name} (id, status) VALUES ('o1', 'placed')")
     orders = model(NodeDB::Bitemporal)
 
-    expect(without_lease { orders.as_of(Time.now + 60) }).to match([a_hash_including("status" => "placed")])
+    expect(without_lease { orders.as_of(Time.now + 60).map(&:attributes) }).to match([a_hash_including("status" => "placed")])
     expect(without_lease { orders.versions }).to match([a_hash_including("status" => "placed")])
     expect(without_lease { orders.history("o1") }).to match([a_hash_including("status" => "placed")])
   end

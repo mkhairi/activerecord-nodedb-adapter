@@ -253,6 +253,7 @@ end
 
 Metric.since(1.hour.ago).where(host: "web-01")
 Metric.select(Metric.time_bucket("5 minutes")).group("bucket")
+Metric.group_by_bucket("5 minutes").average(:cpu)  # => { Time => Float }
 ```
 
 ### Spatial
@@ -264,6 +265,7 @@ end
 
 Location.within_distance(lat: 40.75, lon: -73.98, meters: 500)
 Location.order_by_distance(lat: 40.75, lon: -73.98).limit(5)
+Location.order_by_distance(lat: 40.75, lon: -73.98).count
 Location.within_bbox(min_lon: -74.0, min_lat: 40.7, max_lon: -73.9, max_lat: 40.8)
 ```
 
@@ -323,12 +325,13 @@ AuditLog.where(actor: "alice")   # current state, plain AR
 AuditLog.versions                # every committed version, oldest first,
                                  # each row carrying `_ts_system` (commit ms)
 AuditLog.history("log-42")       # one record's version trail
-AuditLog.as_of(1.hour.ago)       # rows current at that instant (Time or ms)
+AuditLog.as_of(1.hour.ago)       # read-only relation at that instant (Time or ms)
 ```
 
-Time-travel rows come back as `Array<Hash>`, because history rows carry
-the extra `_ts_system` column. The helpers apply the scope. In `versions`
-and `history`, the scope filters each version on its own values.
+`versions` and `history` return `Array<Hash>`, because many versions share one
+primary key. `as_of` returns a read-only relation. The three methods apply the
+scope. In `versions` and `history`, the scope filters each version on its own
+values. See [`docs/bitemporal.md`](docs/bitemporal.md).
 
 ### CRDT collections
 

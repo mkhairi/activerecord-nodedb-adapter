@@ -14,6 +14,9 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 - `nearest_vector(column = nil, embedding, limit:)` returns a relation of
   records, nearest first, with `search_distance`.
+- `group_by_bucket(interval, column: :timestamp)` on a `NodeDB::Timeseries`
+  model. It groups by `time_bucket`, so `count`, `sum`, `average`, `minimum`
+  and `maximum` work without raw SQL. The keys are Times.
 - `graph_path(from:, to:, type:, max_depth:)` returns the node ids of the
   shortest path, or `[]` when no path fits inside `max_depth:`. A `weight` other
   than 1.0 on a crossed edge makes it a weighted search.
@@ -59,6 +62,23 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   merge, the error raises when the relation runs. `fts_search` and
   `nearest_vector` do the same.
 - **Breaking**: `search_vector` accepts only a plain column name.
+- **Breaking**: `NodeDB::Bitemporal.as_of` returns a read-only
+  `ActiveRecord::Relation`, not an Array of hashes. A row is a model record, so
+  values have the model types. `row["status"]` still works. Hash methods such
+  as `fetch`, `dig` and `keys` do not exist on a record, and `<<` or `sort!`
+  do not exist on the relation. `map(&:attributes)` gives hashes. In a
+  condition such as `where(id: relation)` or `where("id IN (?)", relation)`,
+  the relation raises `ArgumentError`, because NodeDB applies its time to the
+  whole statement.
+- **Breaking**: `as_of` applies a `select` of the scope. Before, it ignored it.
+- **Breaking**: bulk writes on the `as_of` relation raise `ArgumentError`.
+  `new`, `build`, `first_or_initialize` and `find_or_initialize_by` raise too.
+  Writes on its records raise `ActiveRecord::ReadOnlyRecord`.
+- **Breaking**: `as_of` runs its query when you read the relation, not when you
+  call `as_of`. A server error raises at that point.
+- **Breaking**: over the native transport, an `as_of` record of a schemaless
+  collection returns numbers, booleans and arrays as Strings, as plain reads do.
+  The hashes kept their types.
 - **Breaking**: `limit:` of `search_vector` and `fts_search` must be a positive
   Integer. A String such as `"10"`, `nil` or `0` raises `ArgumentError`.
   Convert a request parameter with `Integer()` first.
@@ -91,6 +111,12 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   now raises on `column_names`, `new`, `where` with a Hash, and `find_by_sql`
   that returns a row. Before, those worked, and its queries raised. Set
   `self.table_name = "notes"`.
+- **Breaking**: loading records from an `order_by_distance` relation with
+  `joins`, `left_joins`, `eager_load` or a `has_many :through` raises
+  `ArgumentError`. Before, a joined `id` replaced the id of each record, so a
+  write on it went to another row. A join with no column in common raises too.
+  `ids`, `count`, `exists?`, `update_all` and `delete_all` work. Use `preload`
+  to load an association.
 
 ### Fixed
 
@@ -98,6 +124,11 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   `hybrid_search` reads the best row. Before, it could read another row.
 - `async_count` on the relation of `nearest_sparse` and `hybrid_search` counts
   the rows of the relation.
+- `count`, `ids` and `pluck` work on an `order_by_distance` relation. Before,
+  they raised. The order now repeats the distance expression. `count` includes
+  rows with no geometry. `update_all` and `delete_all` work too, so a call
+  that raised can now change rows. After `within_distance` or `within_bbox`,
+  `count`, `ids`, `pluck`, `update_all` and `delete_all` still raise.
 - A model on a collection with upper-case letters in its name loads its columns
   and primary key, so it reads and writes records. Before, the load raised, or
   read the columns of a lower-case collection of the same name.

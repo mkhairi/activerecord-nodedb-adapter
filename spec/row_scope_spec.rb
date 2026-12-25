@@ -214,11 +214,12 @@ RSpec.describe "row helpers on a scope", :integration do
         expect(trail(order.versions)).to contain_exactly(%w[o1 open], %w[o1 paid], %w[o2 paid])
       end
 
-      it "as_of, versions and history keep a literal OR in the scope apart and ignore a select" do
+      it "as_of, versions and history keep a literal OR in the scope apart" do
         or_scopes(order, [:status, "open"], [:id, "o2"]).each do |conditions|
           scope = conditions.select(:status)
 
-          expect(trail(scope.as_of(Time.now + 60))).to eq([%w[o2 paid]])
+          expect(scope.as_of(Time.now + 60).map(&:attributes)).to eq([{"id" => nil, "status" => "paid"}])
+          expect(trail(conditions.as_of(Time.now + 60))).to eq([%w[o2 paid]])
           expect(trail(scope.versions)).to contain_exactly(%w[o1 open], %w[o2 paid])
           expect(trail(scope.history("o1"))).to eq([%w[o1 open]])
           expect(trail(scope.history("o2"))).to eq([%w[o2 paid]])
