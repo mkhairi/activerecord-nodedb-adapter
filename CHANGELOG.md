@@ -124,6 +124,8 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ### Fixed
 
+- A Hash assigned to a geometry column is written as GeoJSON. Before, NodeDB
+  rejected it with `not a GeoJSON geometry`.
 - `pick` of an SQL expression on the relation of `nearest_sparse` and
   `hybrid_search` reads the best row. Before, it read the row that LIMIT 1 put
   first.
