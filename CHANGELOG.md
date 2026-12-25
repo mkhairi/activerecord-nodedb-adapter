@@ -21,6 +21,14 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ### Changed
 
+- **Breaking**: `NodeDB::Bitemporal.as_of` returns a read-only
+  `ActiveRecord::Relation`, not an Array of hashes. A row is a model record, so
+  values have the model types. `row["status"]` still works. Hash methods such
+  as `fetch`, `dig` and `keys` do not exist on a record, and `<<` or `sort!`
+  do not exist on the relation. `map(&:attributes)` gives hashes.
+- **Breaking**: `as_of` applies a `select` of the scope. Before, it ignored it.
+- **Breaking**: bulk writes on the `as_of` relation raise `ArgumentError`, and
+  writes on its records raise `ActiveRecord::ReadOnlyRecord`.
 - **Breaking**: `search_vector` and `fts_search` accept only a plain column name.
 - **Breaking**: `limit:` of `search_vector` and `fts_search` must be a positive
   Integer. A String such as `"10"`, `nil` or `0` raises `ArgumentError`.

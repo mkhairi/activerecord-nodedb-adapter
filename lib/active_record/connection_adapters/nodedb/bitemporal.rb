@@ -8,12 +8,16 @@ module NodeDB
   #     include NodeDB::Bitemporal
   #   end
   #
-  #   AuditedOrder.as_of(1.hour.ago)      # rows current at that instant
+  #   AuditedOrder.as_of(1.hour.ago)      # read-only relation at that instant
   #   AuditedOrder.versions               # full history, each row + _ts_system
   #   AuditedOrder.history(order.id)      # one record's version trail
   #
-  # Rows come back as Array<Hash> (same convention as NodeDB::KV), because
-  # history rows carry the extra `_ts_system` column.
+  # `versions` and `history` return Array<Hash> (same convention as NodeDB::KV).
+  # Many versions share one primary key, and each carries `_ts_system`, so a
+  # version is not a record.
+  #
+  # `as_of` returns a relation. Its bulk writes raise ArgumentError, because
+  # Rails builds them without the AS OF clause and changes the current rows.
   #
   # The helpers apply the conditions of the scope they are called on. In
   # `versions` and `history` each version is checked on its own values, so a
@@ -27,13 +31,12 @@ module NodeDB
     extend ActiveSupport::Concern
 
     class_methods do
-      # Rows current at the given system time. Accepts Time/DateTime or
-      # a millisecond epoch Integer.
+      # A read-only relation of the rows current at the given system time.
+      # Accepts Time/DateTime or a millisecond epoch Integer.
       def as_of(time)
-        relation = NodeDB::Bitemporal.at_system_time(
-          NodeDB::RowScope.check(all, :as_of), NodeDB::Bitemporal.system_time_ms(time)
-        )
-        NodeDB::RowScope.select_all(relation, "*").to_a
+        NodeDB::RowScope.check(all, :as_of) # Only for its errors.
+        relation = all.extending(NodeDB::RowScope::GroupedConditions, ReadOnlyRelation).readonly
+        NodeDB::Bitemporal.at_system_time(relation, NodeDB::Bitemporal.system_time_ms(time))
       end
 
       # Every committed version of every row (audit-log semantics,
@@ -61,6 +64,49 @@ module NodeDB
     end
 
     TOMBSTONE_VALID_UNTIL = -(2**63)
+
+    # Extends the relation of `as_of`. Chaining and `merge` keep it.
+    module ReadOnlyRelation # :nodoc:
+      # The writers of ActiveRecord::Relation, and the counter methods of the
+      # model, which a relation passes on.
+      %i[
+        update_all update update! delete_all delete delete_by destroy_all destroy destroy_by
+        touch_all update_counters increment_counter decrement_counter reset_counters
+        insert insert! insert_all insert_all! upsert upsert_all new build create create!
+        first_or_create first_or_create! first_or_initialize find_or_create_by find_or_create_by!
+        find_or_initialize_by create_or_find_by create_or_find_by!
+      ].each do |writer|
+        define_method(writer) do |*, **, &_block|
+          raise ArgumentError, "as_of returns a read-only relation. #{writer} would write the current rows"
+        end
+      end
+
+      private
+
+      # `unscope(:readonly)` and `readonly(false)` keep the records read-only.
+      def exec_queries
+        super do |record|
+          record.readonly!
+          record.extend(ReadOnlyRecord)
+          yield record if block_given?
+        end
+      end
+    end
+
+    # Rails lets these three write from a read-only record.
+    module ReadOnlyRecord # :nodoc:
+      def delete = _raise_readonly_record_error
+
+      def increment!(*, **) = _raise_readonly_record_error
+
+      # `becomes` returns a new, writable object for the same row.
+      def becomes(klass)
+        super.tap do |record|
+          record.readonly!
+          record.extend(ReadOnlyRecord)
+        end
+      end
+    end
 
     # The relation at `system_time`: ms, or "NULL" for all versions.
     def self.at_system_time(relation, system_time)

@@ -51,17 +51,43 @@ end
 
 AuditLog.versions        # full audit trail, oldest first
 AuditLog.history("l-42") # one record's trail
-AuditLog.as_of(1.hour.ago)
+AuditLog.as_of(1.hour.ago).where(actor: "alice").count
 ```
 
-The rows come back as hashes.
+`versions` and `history` return hashes. `as_of` returns a read-only relation.
+
+### `as_of`
+
+`where`, `order`, `limit`, `count`, `sum`, `pluck`, `find` and `exists?` on the
+relation read the old state.
+
+Every bulk write on the relation raises `ArgumentError`: updates, deletes,
+inserts, upserts, counters, `create`, `new` and the `find_or_create_by` family.
+`merge`, `or`, `scoping` and `unscope(:readonly)` keep that.
+
+`unscope(:from)`, `except(:from)` and `only(:where)` remove the time, so the
+relation reads the current rows. Writes on it still raise. `unscoped` gives a
+new relation that writes the current rows.
+
+A record from `as_of` raises `ActiveRecord::ReadOnlyRecord` for `save`,
+`update`, `destroy`, `delete`, `touch`, `update_column`, `increment!` and
+`toggle!`. `reload` reads the current row, and the record stays read-only.
+
+`includes`, `preload` and associations read and write current rows. To read
+another model at the same time, call `as_of` on it:
+
+```ruby
+time = 1.hour.ago
+logs = AuditLog.as_of(time).to_a
+actors = Actor.as_of(time).where(id: logs.map(&:actor))
+```
 
 `as_of` rounds a time down to the millisecond. It also takes an integer, such
 as a `_ts_system` value.
 
 ### Scopes
 
-The three helpers apply the conditions of the scope they are called on:
+The three methods apply the conditions of the scope they are called on:
 `where`, `none`, a `default_scope` and the type of an STI subclass.
 
 ```ruby
@@ -78,8 +104,9 @@ stay oldest first.
 
 A scope with a limit, an offset, a join, a group, `having`, `distinct`, a
 custom `from`, a lock, a CTE, or `includes` with references raises
-`ArgumentError`. A `select` in the scope is ignored, so `as_of` on an order by
-one of its aliases raises `ActiveRecord::StatementInvalid`.
+`ArgumentError`. You can add a limit after `as_of`.
+
+`as_of` applies a `select` of the scope. `versions` and `history` ignore it.
 
 ## Drop and recreate
 
