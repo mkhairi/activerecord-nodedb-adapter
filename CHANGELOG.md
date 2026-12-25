@@ -54,13 +54,17 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   `fts_column`, and its letter case is exact. Without `column:`, the first
   declared column is searched.
 - **Breaking**: on the relation of `nearest_sparse` and `hybrid_search`, `sum`,
-  `average`, `minimum`, `maximum`, `group`, `distinct.pluck`,
+  `average`, `minimum`, `maximum`, `group`, `distinct.pluck`, `distinct.pick`,
   `distinct.count(:column)`, `count("DISTINCT column")`, `unscope(:order)`,
   `except(:order)`, `only` without the order, and a merge into an ordered or
   offset relation raise `ArgumentError`. Before, they read or wrote rows outside
   the ranking, or returned duplicates. For `unscope`, `except`, `only` and a
   merge, the error raises when the relation runs. `fts_search` and
   `nearest_vector` do the same.
+- **Breaking**: `preload` and `includes` of an association whose scope is
+  `nearest_sparse` or `hybrid_search` raise `ArgumentError` for more than one
+  owner. Before, one `limit:` counted the rows of all owners, so an owner got
+  too few rows. `fts_search` and `nearest_vector` do the same.
 - **Breaking**: `search_vector` accepts only a plain column name.
 - **Breaking**: `NodeDB::Bitemporal.as_of` returns a read-only
   `ActiveRecord::Relation`, not an Array of hashes. A row is a model record, so
@@ -121,7 +125,10 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 ### Fixed
 
 - `pick` of an SQL expression on the relation of `nearest_sparse` and
-  `hybrid_search` reads the best row. Before, it could read another row.
+  `hybrid_search` reads the best row. Before, it read the row that LIMIT 1 put
+  first.
+- A `dup` of the relation of `nearest_sparse` or `hybrid_search` keeps the
+  checks of the relation. Before, it had none of them.
 - `async_count` on the relation of `nearest_sparse` and `hybrid_search` counts
   the rows of the relation.
 - `count`, `ids` and `pluck` work on an `order_by_distance` relation. Before,

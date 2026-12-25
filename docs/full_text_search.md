@@ -43,9 +43,9 @@ records, best match first. `search_score` is the BM25 score, a Float.
 | `fuzzy:` | `true` also matches a misspelled term. |
 
 A bad `column:` or `limit:` raises `ArgumentError`. A query that is not a String
-can raise `TypeError` or an error from NodeDB. A Symbol or a Hash raises nothing,
-and its quoted text is the query. An error from NodeDB, such as for a column
-without a fulltext index, raises when the relation loads.
+can raise `TypeError` or an error from NodeDB. A Symbol, a Hash or an Array of
+numbers raises nothing, and its quoted text is the query. An error from NodeDB,
+such as for a column without a fulltext index, raises when the relation loads.
 
 An empty relation means that no row in the scope matches the query. A blank
 query matches no row.

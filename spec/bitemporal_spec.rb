@@ -309,7 +309,10 @@ RSpec.describe NodeDB::Bitemporal, :integration do
         "unscope(:readonly)" => ->(r) { r.unscope(:readonly).delete_all },
         "unscope(:from)" => ->(r) { r.unscope(:from).delete_all },
         "scoping" => ->(r) { r.scoping { BtOrder.delete_all } },
-        "a loaded relation" => ->(r) { r.load.delete_all }
+        "a loaded relation" => ->(r) { r.load.delete_all },
+        "dup, with update_all" => ->(r) { r.dup.update_all(status: "x") },
+        "dup, with delete_all" => ->(r) { r.dup.delete_all },
+        "where and dup" => ->(r) { r.where(id: "o1").dup.update_all(status: "x") }
       }
 
       chains.each do |chain, call|
@@ -319,6 +322,19 @@ RSpec.describe NodeDB::Bitemporal, :integration do
           expect { call.call(now) }.to raise_error(*refusal)
           expect(current.call).to eq(rows)
         end
+      end
+
+      it "raises for a dup as a subquery and keeps the current rows" do
+        rows = current.call
+
+        expect { BtOrder.where(id: now.dup.select(:id)).delete_all }.to raise_error(ArgumentError, /does not work as a subquery/)
+        expect(current.call).to eq(rows)
+      end
+
+      it "gives a dup that is independent" do
+        relation = now
+        expect(relation.dup.where!(id: "o1").map(&:id)).to eq(["o1"])
+        expect(relation.map(&:id)).to contain_exactly("o1", "o2")
       end
 
       # The limit of the guard that docs/bitemporal.md states.

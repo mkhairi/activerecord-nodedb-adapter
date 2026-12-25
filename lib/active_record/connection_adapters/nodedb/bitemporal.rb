@@ -82,6 +82,9 @@ module NodeDB
         end
       end
 
+      # `dup` copies no singleton module, so the copy has none of these checks.
+      def dup = clone
+
       private
 
       # `unscope(:readonly)` and `readonly(false)` keep the records read-only.

@@ -112,14 +112,17 @@ module NodeDB
       end
 
       # Rails builds every statement of the relation here: a load, ids,
-      # update_all, delete_all and a subquery. With a LIMIT and without the
-      # ranking as the first order, the statement keeps other rows. `only`,
-      # `except`, `unscope` and a merge into an ordered relation come here.
+      # update_all, delete_all and a subquery. Without the ranking as the first
+      # order, the statement reads or writes other rows. `only`, `except`,
+      # `unscope` and a merge into an ordered relation come here.
       def arel(aliases = nil)
         offset!(offset_value) if offset_value
-        reorder! if limit_value && !order_values.first.is_a?(Term)
+        reorder! unless order_values.first.is_a?(Term)
         super
       end
+
+      # `dup` copies no singleton module, so the copy has none of these checks.
+      def dup = clone
 
       # `ids` on an eager_load groups by the primary key, to drop the rows that a
       # join repeats.
@@ -137,7 +140,26 @@ module NodeDB
       def find_nth_with_limit(...) = load && super
       def find_take = load && super
       def find_take_with_limit(...) = load && super
+
+      # Rails drops the order to compute this in SQL. The loaded records give
+      # the size and the newest timestamp.
+      def compute_cache_version(...) = load && super
     end
+
+    # A preload runs one statement for all owners, so the LIMIT of a ranked
+    # scope counts the rows of all of them, and an owner gets too few rows.
+    # One key is right.
+    module RefuseRankedPreload # :nodoc:
+      def load_records_for_keys(keys, &block)
+        if keys.size > 1 && scope.is_a?(Ranking) && scope.limit_value
+          raise ArgumentError, "a ranked search in an association scope cannot preload #{keys.size} keys, " \
+            "because its limit: counts the rows of all owners. Read the association of each owner"
+        end
+
+        super
+      end
+    end
+    ActiveRecord::Associations::Preloader::Association::LoaderQuery.prepend(RefuseRankedPreload)
 
     def self.limit!(limit)
       return limit if limit.is_a?(Integer) && limit.positive?

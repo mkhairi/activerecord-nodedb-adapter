@@ -91,8 +91,8 @@ lock, a CTE, or `includes` with references raises `ArgumentError`.
 - **`sum`, `average`, `minimum` and `maximum`** raise `ArgumentError`, because
   they read rows outside the ranking. Use `hits.sum { ... }`.
 - **`group`** raises `ArgumentError`.
-- **`distinct.pluck`, `distinct.count(:column)` and `count("DISTINCT column")`**
-  raise `ArgumentError`. Use `hits.pluck(...).uniq`.
+- **`distinct.pluck`, `distinct.pick`, `distinct.count(:column)` and
+  `count("DISTINCT column")`** raise `ArgumentError`. Use `hits.pluck(...).uniq`.
 - **`reverse_order`** raises `ActiveRecord::IrreversibleOrderError`.
 - **`or`** joins two searches that differ only in their conditions. With a plain
   relation it raises `ArgumentError`.
@@ -101,10 +101,17 @@ lock, a CTE, or `includes` with references raises `ArgumentError`.
 - **`Other.joins(:docs).merge(hits)`** with `nearest_vector` gives `Other`
   records with the columns of `Doc`, `id` included. With the other searches
   NodeDB raises.
-- **`has_many :through`** over a searched association drops `limit:`. With
-  `nearest_vector` it returns the rows of every matching record, nearest first.
-  With the other searches NodeDB raises.
-- **`dup`** drops these checks. Use `clone` or `all`.
+- **A search as the scope of a `has_many` or `has_one`** works for one owner.
+  `preload` and `includes` of several owners raise `ArgumentError`, because one
+  statement applies `limit:` to the rows of all owners. Read the association of
+  each owner.
+- **`eager_load` and `joins` of that association** drop the ranking and `limit:`,
+  as Rails does for each scope with a limit. With `nearest_vector`,
+  `nearest_sparse` and `hybrid_search` they return every row of the owner. With
+  `fts_search` NodeDB raises.
+- **`has_many :through`** over that association drops `limit:` too. With
+  `nearest_vector` it returns rows, nearest first. With the other searches
+  NodeDB raises.
 - **`unscope(:select)`** drops the score, and the records can carry extra fields
   from the server.
 - **The relation as a subquery** needs one column. `Doc.where(id: hits)`

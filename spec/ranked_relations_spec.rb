@@ -176,6 +176,8 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
           /compute minimum/ => -> { relation.minimum(:id) },
           /compute average/ => -> { relation.average(:title) },
           /pluck distinct/ => -> { relation.distinct.pluck(:tenant) },
+          /cannot pluck distinct/ => -> { relation.distinct.pick(:tenant) },
+          /distinct values, because NodeDB/ => -> { relation.distinct.count(:mark) },
           /cannot group/ => -> { relation.group(:tenant) },
           /change its order/ => -> { relation.unscope(:order).to_a },
           /order or run in batches/ => -> { relation.except(:order).update_all(mark: "x") },
@@ -196,10 +198,37 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
       each_search do |_, search|
         relation = -> { search.call(doc.all, limit: 2) }
 
-        [relation.call.only(:where, :limit), doc.order(:id).merge(relation.call), doc.offset(1).merge(relation.call)].each do |other|
-          expect { other.to_a }.to raise_error(ArgumentError, /order|offset/)
-          expect { other.update_all(mark: "x") }.to raise_error(ArgumentError, /order|offset/)
+        {
+          relation.call.only(:where, :limit) => /change its order/,
+          doc.order(:id).merge(relation.call) => /change its order/,
+          doc.offset(1).merge(relation.call) => /apply an offset/
+        }.each do |other, message|
+          expect { other.to_a }.to raise_error(ArgumentError, message)
+          expect { other.update_all(mark: "x") }.to raise_error(ArgumentError, message)
         end
+      end
+      expect(doc.where(mark: "x").count).to eq(0)
+    end
+
+    it "raises for a write without the order, with or without a limit, and writes nothing" do
+      each_search do |_, search|
+        relation = -> { search.call(doc.all, limit: 2) }
+
+        expect { relation.call.unscope(:order, :limit).update_all(mark: "x") }.to raise_error(ArgumentError, /change its order/)
+        expect { relation.call.only(:where).delete_all }.to raise_error(ArgumentError, /change its order/)
+      end
+      expect(doc.where(mark: "x").count).to eq(0)
+      expect(doc.count).to eq(rows.size)
+    end
+
+    it "keeps its checks on a dup, which is independent" do
+      each_search do |_, search, ids|
+        relation = search.call(doc.all, limit: 2)
+
+        expect { relation.dup.only(:where, :limit).update_all(mark: "x") }.to raise_error(ArgumentError, /change its order/)
+        expect { relation.dup.maximum(:id) }.to raise_error(ArgumentError, /compute maximum/)
+        expect(relation.dup.where!(tenant: "t1").ids).to eq(search.call(doc.where(tenant: "t1"), limit: 2).ids)
+        expect(relation.ids).to eq(ids.first(2))
       end
       expect(doc.where(mark: "x").count).to eq(0)
     end
@@ -217,11 +246,54 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
           expect(doc.find(id).public_send(peers).map(&:id)).to eq(ids), label
           expect(doc.find(id).public_send(peers).count).to eq(ids.size)
         end
+        # RefuseRankedPreload patches a private Rails class. This fails if
+        # Rails renames the method.
         [:preload, :includes].each do |loader|
-          owners = doc.where(id: %w[e a]).public_send(loader, peers).to_a
-          expect(owners.to_h { |owner| [owner.id, owner.public_send(peers).map(&:id)] }).to eq(expected)
+          expect { doc.where(id: %w[e a]).public_send(loader, peers).to_a }.to raise_error(ArgumentError, /cannot preload 2 keys/)
+          expected.each do |id, ids|
+            expect(doc.where(id: id).public_send(loader, peers).first.public_send(peers).map(&:id)).to eq(ids)
+          end
         end
       end
+    end
+
+    it "preloads a plain association with a limit, and the associations of the hits" do
+      doc.has_many :titled, -> { order(:body).limit(2) }, class_name: "RankedRow", primary_key: :tenant, foreign_key: :tenant
+
+      expect(doc.where(id: %w[e a]).preload(:titled).flat_map { |owner| owner.titled.to_a }.size).to eq(2)
+      each_search do |_, search|
+        expect(search.call(doc.all).preload(:kids).to_a.first(3).map { |hit| hit.kids.size }).to eq([0, 3, 1])
+      end
+    end
+
+    # What docs/sparse_vector.md says about these. The owner has its own table,
+    # because NodeDB gets an eager_load of a table with itself wrong. "e", "b"
+    # and "n" are in tenant t1, "a", "c" and "d" in t2.
+    it "eager_load, joins and has_many :through of the association drop limit:" do
+      vector = query
+      kid.create!(id: "o1", doc_id: "t1")
+      kid.create!(id: "o2", doc_id: "t2")
+      doc
+      owned = {class_name: "RankedRow", primary_key: :doc_id, foreign_key: :tenant}
+      kid.has_many :near, -> { nearest_vector(vector, limit: 1) }, **owned
+      kid.has_many :near_kids, through: :near, source: :kids
+      kid.has_many :texts, -> { fts_search("solar", limit: 1) }, **owned
+
+      expect(kid.find("o2").near.map(&:id)).to eq(%w[a])
+      expect(kid.where(id: "o2").eager_load(:near).to_a.first.near.map(&:id)).to match_array(%w[a c d])
+      expect(kid.where(id: "o2").joins(:near).to_a.size).to eq(3)
+      expect(kid.find("o1").near_kids.map(&:doc_id)).to eq(%w[b b b e])
+      expect { kid.where(id: "o2").eager_load(:texts).to_a }.to raise_error(ActiveRecord::StatementInvalid, /no per-row value/)
+      expect { kid.where(id: "o2").joins(:texts).to_a }.to raise_error(ActiveRecord::StatementInvalid, /no per-row value/)
+    end
+
+    it "a has_one with a ranked scope reads one owner and refuses to preload two" do
+      vector = query
+      doc.has_one :nearest, -> { nearest_vector(vector, limit: 1) }, class_name: "RankedRow", primary_key: :tenant, foreign_key: :tenant
+
+      expect(doc.find("e").nearest.id).to eq("b")
+      expect(doc.where(id: "e").preload(:nearest).first.nearest.id).to eq("b")
+      expect { doc.where(id: %w[e a]).preload(:nearest).to_a }.to raise_error(ArgumentError, /cannot preload 2 keys/)
     end
 
     # eager_load with a limit ends in unscope(:order). NodeDB refuses a join with
@@ -230,8 +302,7 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
       conn.execute("UPDATE #{name} SET seen_at = '2026-01-02 03:04:05' WHERE id = 'a'")
       key = doc.nearest_vector(query, limit: 3).eager_load(:kids).cache_key(:seen_at)
 
-      # Rails counts the joined rows of a, b and c: 1 + 3 + 1.
-      expect(key).to match(%r{\Aranked_rows/query-\h+-5-20260102030405})
+      expect(key).to match(%r{\Aranked_rows/query-\h+-3-20260102030405})
     end
 
     it "pick reads a raw column of the best row, with the limit of the search" do
