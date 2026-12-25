@@ -35,6 +35,14 @@ SocialNode.graph_insert_edge(from: "alice", to: "bob", type: "follows",
 SocialNode.graph_traverse(from: "alice", depth: 2)
 SocialNode.graph_traverse(from: "alice", depth: 1, direction: :outbound)
 
+# Follow only some edge types
+SocialNode.graph_traverse(from: "alice", depth: 2, type: "follows")
+SocialNode.graph_traverse(from: "alice", depth: 2, type: ["follows", "likes"])
+
+# Shortest path, as node ids
+SocialNode.graph_path(from: "alice", to: "bob", type: "follows", max_depth: 6)
+# => ["alice", "bob"], or [] when no path fits inside max_depth
+
 # Run an algorithm
 SocialNode.graph_algo(:pagerank, damping: 0.85, iterations: 20, tolerance: 1e-7)
 SocialNode.graph_algo(:pagerank, personalization: { "alice" => 1.0, "bob" => 0.5 })
@@ -45,11 +53,62 @@ SocialNode.graph_algo(:sssp, from: "alice")    # hop distance from one node
 SocialNode.graph_delete_edge(from: "alice", to: "bob", type: "follows")
 ```
 
-`graph_insert_edge`, `graph_delete_edge` and `graph_traverse` raise
-`ArgumentError` for a node id that is `nil` or blank. An edge type must be
-a non-blank String or Symbol. `depth:` must be a non-negative Integer. A
-`weight` property that is a `BigDecimal` or a `Rational` is sent as a Float,
-and must be finite as a Float. NodeDB reads a text weight as 1.0.
+`graph_insert_edge`, `graph_delete_edge`, `graph_traverse` and `graph_path`
+raise `ArgumentError` for a node id that is `nil` or blank. An edge type must
+be a non-blank String or Symbol. `depth:` and `max_depth:` must be
+non-negative Integers. A `weight` property that is a `BigDecimal` or a
+`Rational` is sent as a Float, and must be finite as a Float. NodeDB reads a
+text weight as 1.0.
+
+### Records as node ids
+
+The same four helpers take a record as a node id and send its `id`. The helper
+sends the value of the primary key of that class.
+
+```ruby
+alice = SocialNode.find("alice")
+SocialNode.graph_traverse(from: alice, depth: 2)
+```
+
+The record's class must use the table of the model. A record of a subclass or
+parent on that table is accepted. A record of another table, without an id, or
+with a composite primary key raises `ArgumentError`.
+
+### Edge types and paths
+
+`type:` filters `graph_traverse` and `graph_path` by edge type. It takes a
+String, a Symbol, or an Array or Set of them. `nil` follows every type. An
+empty list raises `ArgumentError`.
+
+`graph_path` returns the shortest path that follows the edge direction from
+`from:` to `to:`, both included. `[]` means that no path fits inside
+`max_depth:`. A `weight` other than 1.0 on a crossed edge makes it a weighted
+search.
+
+The server limits `depth:` and `max_depth:` with the tenant quota
+`max_graph_depth`, 10 on a fresh server. A larger value raises
+`ActiveRecord::StatementInvalid`.
+
+The server also stops a walk at 100,000 nodes by default (`max_visited`).
+`graph_traverse` then returns the nodes it has, and `graph_path` returns `[]`.
+`graph_path` also returns `[]` when `from:` and `to:` differ and one of them
+has no edge in the collection.
+
+### Load the records
+
+The helpers return ids. Load the records with `where`:
+
+```ruby
+ids = SocialNode.graph_path(from: "alice", to: "bob")
+nodes = SocialNode.where(id: ids).index_by { |node| node.id.to_s }
+path = ids.filter_map { |id| nodes[id] }   # in path order
+```
+
+`where` does not keep the order of the ids. A scope on this query filters only
+the rows it loads. The walk itself ignores the scope, so a path or a traversal
+can cross nodes that the scope hides.
+
+### Row scope
 
 The `graph_*` helpers work on the nodes and edges of the whole collection.
 They cannot apply a row scope, so `SocialNode.where(tenant_id: 1).graph_traverse(...)`
@@ -76,6 +135,8 @@ ActiveRecord::Base.connection.graph_stats      # tenant-wide, all collections
 ```sql
 GRAPH INSERT EDGE IN social_nodes FROM 'alice' TO 'bob' TYPE 'follows' PROPERTIES '{"since":2024}'
 GRAPH TRAVERSE IN social_nodes FROM 'alice' DEPTH 2 DIRECTION both
+GRAPH TRAVERSE IN social_nodes FROM 'alice' DEPTH 2 DIRECTION both LABEL 'follows', 'likes'
+GRAPH PATH IN social_nodes FROM 'alice' TO 'bob' MAX_DEPTH 6 LABEL 'follows'
 GRAPH ALGO PAGERANK ON social_nodes DAMPING 0.85 PERSONALIZATION {"alice":1.0,"bob":0.5}
 GRAPH DELETE EDGE IN social_nodes FROM 'alice' TO 'bob' TYPE 'follows'
 SHOW GRAPH STATS 'social_nodes'

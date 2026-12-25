@@ -41,7 +41,7 @@ handling and SQL building.
 | ----------------- | ----- |
 | AR base adapter   | Working — extends PostgreSQLAdapter, prepared statements on over pgwire |
 | Migration DSL     | Working — `create_collection` (with `bitemporal:` flag), `create_vector_index`, `drop_collection` |
-| Model concerns    | Vector, SparseVector, Graph (with `graph_stats`), Timeseries, Spatial, KV, FTS, HybridSearch |
+| Model concerns    | Vector, SparseVector, Graph (with `graph_path`, `graph_stats`), Timeseries, Spatial, KV, FTS, HybridSearch |
 | Ops surface       | `show_stats` / `show_metrics` / `show_memory` / `show_roles` / `show_tenant` / `show_tenants` / `set_tenant` |
 | Test suite        | 721 examples against live NodeDB on `9d7f4d910` |
 | Rails versions    | 8.1, checked on 8.1.4.1 |
@@ -222,6 +222,8 @@ SocialNode.graph_insert_edge(from: "alice", to: "bob", type: "follows",
                              properties: { since: 2020 })
 SocialNode.graph_traverse(from: "alice", depth: 3)
 # => ["bob", "carol", ...]
+SocialNode.graph_traverse(from: "alice", depth: 3, type: ["follows", "likes"])
+SocialNode.graph_path(from: "alice", to: "bob") # => ["alice", "bob"], or []
 SocialNode.graph_delete_edge(from: "alice", to: "bob", type: "follows")
 
 # PageRank — pass personalization: to bias the seed vector

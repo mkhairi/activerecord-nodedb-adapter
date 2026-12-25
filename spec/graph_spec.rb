@@ -156,10 +156,138 @@ RSpec.describe "NodeDB::Graph input checks", :integration do
         expect(model.graph_stats.sum { |row| row["edge_count"].to_i }).to eq(0)
       end
 
+      def edges(*pairs, type: "knows")
+        pairs.each { |from, to| model.graph_insert_edge(from: from, to: to, type: type) }
+      end
+
+      def edge_count
+        model.graph_stats.sum { |row| row["edge_count"].to_i }
+      end
+
+      def diamond
+        edges(%w[a b], %w[b d])
+        edges(%w[a c], %w[c d], type: "likes")
+        edges(%w[a x], type: "blocks")
+      end
+
+      it "filters graph_traverse by edge type" do
+        diamond
+        walk = ->(type) { model.graph_traverse(from: "a", depth: 2, direction: :out, type: type) }
+
+        expect(walk.call(nil)).to contain_exactly("b", "c", "d", "x")
+        expect(walk.call("knows")).to contain_exactly("b", "d")
+        expect(walk.call(:likes)).to contain_exactly("c", "d")
+        expect(walk.call(["knows", :likes])).to contain_exactly("b", "c", "d")
+        expect(walk.call(Set["knows", "blocks"])).to contain_exactly("b", "d", "x")
+      end
+
+      it "quotes an edge type" do
+        edges(%w[a b], type: "o'k")
+
+        expect(model.graph_traverse(from: "a", type: "o'k")).to eq(["b"])
+        expect(model.graph_path(from: "a", to: "b", type: ["o'k"])).to eq(%w[a b])
+      end
+
+      it "returns the path as node ids, or [] when no path fits" do
+        diamond
+
+        expect(model.graph_path(from: "a", to: "d", type: "knows")).to eq(%w[a b d])
+        expect(model.graph_path(from: "a", to: "d", type: :likes)).to eq(%w[a c d])
+        expect(model.graph_path(from: "a", to: "d", type: Set["knows", "likes"]).length).to eq(3)
+        expect(model.graph_path(from: "a", to: "x")).to eq(%w[a x])
+        expect(model.graph_path(from: "a", to: "x", type: "knows")).to eq([])
+        expect(model.graph_path(from: "d", to: "a")).to eq([])
+        expect(model.graph_path(from: "a", to: "d", max_depth: 1)).to eq([])
+        expect(model.graph_path(from: "a", to: "d", max_depth: 0)).to eq([])
+        expect(model.graph_path(from: "a", to: "a", max_depth: 0)).to eq(["a"])
+      end
+
+      it "returns [] for a path end with no edge in the collection" do
+        edges(%w[a b])
+        lone = "lone_#{SecureRandom.hex(4)}"
+
+        expect(model.graph_path(from: lone, to: "b")).to eq([])
+        expect(model.graph_path(from: "a", to: lone)).to eq([])
+      end
+
+      it "raises for a nil or blank node id of graph_path" do
+        [nil, "", " "].each do |bad|
+          expect { model.graph_path(from: bad, to: "b") }.to raise_error(ArgumentError, /\Afrom:/)
+          expect { model.graph_path(from: "a", to: bad) }.to raise_error(ArgumentError, /\Ato:/)
+        end
+      end
+
+      it "raises for a max_depth that is not a non-negative Integer" do
+        [nil, "5", 1.5, -1].each do |bad|
+          expect { model.graph_path(from: "a", to: "b", max_depth: bad) }.to raise_error(ArgumentError, /\Amax_depth:/)
+        end
+      end
+
+      it "raises for a type: that names no edge type" do
+        [[], Set[], [nil], ["knows", ""], "", :" ", 1, false, {knows: 1}, ["knows", ["likes"]]].each do |bad|
+          expect { model.graph_traverse(from: "a", type: bad) }.to raise_error(ArgumentError, /\Atype:/)
+          expect { model.graph_path(from: "a", to: "b", type: bad) }.to raise_error(ArgumentError, /\Atype:/)
+        end
+      end
+
+      it "takes records as node ids" do
+        a, b = %w[a b].map { |id| model.new(id: id) }
+
+        model.graph_insert_edge(from: a, to: b, type: "knows")
+        expect(model.graph_traverse(from: a)).to eq(["b"])
+        expect(model.graph_path(from: a, to: b)).to eq(%w[a b])
+
+        model.graph_delete_edge(from: a, to: b, type: "knows")
+        expect(model.graph_traverse(from: a)).to eq([])
+      end
+
+      it "takes records of a subclass and of the parent" do
+        sub = Class.new(model) { def self.name = "TestSocialSub" }
+
+        model.graph_insert_edge(from: sub.new(id: "a"), to: model.new(id: "b"), type: "knows")
+
+        expect(sub.graph_path(from: model.new(id: "a"), to: sub.new(id: "b"))).to eq(%w[a b])
+      end
+
+      it "raises for a record that cannot name a node of this collection" do
+        tname = name
+        composite = Class.new(ActiveRecord::Base) do
+          self.table_name = tname
+          self.primary_key = ["id", "name"]
+          def self.name = "TestSocialComposite"
+          attribute :name, :string
+        end
+        foreign = Class.new(ActiveRecord::Base) do
+          self.table_name = "#{tname}_other"
+          self.primary_key = "id"
+          def self.name = "TestSocialForeign"
+        end
+        conn.create_collection(foreign.table_name)
+        bad = {
+          /a record of "test_social_\h+", got a record of "\S+_other"/ => foreign.new(id: "a"),
+          /composite primary key/ => composite.new(id: ["a", "n"]),
+          /nil or blank/ => model.new
+        }
+
+        bad.each do |message, record|
+          {from: {from: record, to: "b"}, to: {from: "a", to: record}}.each do |argument, ids|
+            match = /\A#{argument}:.*(?:#{message.source})/
+            expect { model.graph_insert_edge(**ids, type: "l") }.to raise_error(ArgumentError, match)
+            expect { model.graph_delete_edge(**ids, type: "l") }.to raise_error(ArgumentError, match)
+            expect { model.graph_path(**ids) }.to raise_error(ArgumentError, match)
+          end
+          expect { model.graph_traverse(from: record) }.to raise_error(ArgumentError, /\Afrom:.*(?:#{message.source})/)
+        end
+        expect(edge_count).to eq(0)
+      ensure
+        conn.drop_collection("#{name}_other", if_exists: true)
+      end
+
       it "takes Integer node ids" do
         model.graph_insert_edge(from: 1, to: 2, type: "l")
 
         expect(model.graph_traverse(from: 1)).to eq(["2"])
+        expect(model.graph_path(from: 1, to: 2)).to eq(%w[1 2])
 
         model.graph_delete_edge(from: 1, to: 2, type: "l")
         expect(model.graph_traverse(from: 1)).to eq([])
@@ -214,6 +342,25 @@ RSpec.describe "NodeDB::Graph input checks", :integration do
 
         expect(payload["edges"].first["properties"]).to eq("cost" => "2.5")
       end
+    end
+  end
+end
+
+RSpec.describe "NodeDB::Graph results without a payload" do
+  let(:model) do
+    Class.new(ActiveRecord::Base) do
+      self.table_name = "social"
+      include NodeDB::Graph
+    end
+  end
+
+  it "returns [] for no row and for a NULL cell" do
+    [[], [{"result" => nil}]].each do |rows|
+      connection = double(select_all: rows, quote: "'a'")
+      allow(model).to receive(:with_connection).and_yield(connection)
+
+      expect(model.graph_path(from: "a", to: "b")).to eq([])
+      expect(model.graph_traverse(from: "a")).to eq([])
     end
   end
 end
