@@ -7,8 +7,13 @@ module NodeDB
   #   end
   #
   #   SocialNode.graph_insert_edge(from: "alice", to: "bob", type: "knows", properties: { since: 2020 })
-  #   SocialNode.graph_traverse(from: "alice", depth: 2)
+  #   SocialNode.graph_traverse(from: "alice", depth: 2, type: "knows")
+  #   SocialNode.graph_path(from: "alice", to: "carol")
   #   SocialNode.graph_algo(:pagerank, damping: 0.85, iterations: 20)
+  #
+  # A node id is a value such as a String or an Integer. graph_insert_edge,
+  # graph_delete_edge, graph_traverse and graph_path also take a record of this
+  # collection, which gives its `id`.
   #
   # The graph_* helpers work on the nodes and edges of the whole collection.
   # They ignore the scope they are called on, also a `default_scope`.
@@ -26,13 +31,14 @@ module NodeDB
       # reaches the same edge store. `SHOW GRAPH STATS` differs: it takes
       # only a single-quoted name.
       #
-      # A nil or blank `from` or `to` raises ArgumentError. So does a `type`
+      # A nil or blank `from` or `to` raises ArgumentError. So does a record of
+      # another table, or of a model with a composite primary key, and a `type`
       # that is not a non-blank String or Symbol. A BigDecimal or Rational
       # `weight` property goes out as a Float, and raises ArgumentError when
       # that Float is not finite.
       def graph_insert_edge(from:, to:, type:, properties: {})
-        graph_name!(:from, from)
-        graph_name!(:to, to)
+        from = graph_node_id(:from, from)
+        to = graph_node_id(:to, to)
         graph_type!(type)
         properties = graph_properties(properties)
         with_connection do |conn|
@@ -50,26 +56,49 @@ module NodeDB
       # Returns an Array of node ID strings reachable from `from` within
       # `depth` hops. NodeDB emits a JSON object with `nodes`/`edges` keys.
       # The starting node (`from`) is filtered out.
-      def graph_traverse(from:, depth: 1, direction: :both)
-        graph_name!(:from, from)
+      #
+      # `type` is an edge type, or an Array or Set of them, to follow. nil
+      # follows all.
+      def graph_traverse(from:, depth: 1, direction: :both, type: nil)
+        from = graph_node_id(:from, from)
         unless depth.is_a?(Integer) && !depth.negative?
           raise ArgumentError, "depth: must be a non-negative Integer, got #{depth.inspect}"
         end
 
-        raw = with_connection do |conn|
+        types = graph_types(type)
+
+        payload = with_connection do |conn|
           sql = NodeDB::SQL::Graph.traverse(
             in_collection: table_name,
             from: conn.quote(from),
             depth: depth,
             direction: direction
           )
-          NodeDB::Graph.silence_libpq_noise { conn.select_all(sql) }
+          graph_result(conn, sql + graph_label_clause(conn, types), {"nodes" => []})
         end
-        # pgwire returns the result as JSON text, native as a decoded Hash.
-        payload = raw.first.fetch("result")
-        payload = JSON.parse(payload) if payload.is_a?(String)
 
         payload["nodes"].map { |n| n["id"] } - [from.to_s]
+      end
+
+      # Returns an Array of node ID strings on the shortest path that follows
+      # the edge direction from `from` to `to`, both included. `[]` means that
+      # no path fits inside `max_depth`. `type` is as in graph_traverse.
+      #
+      # A `weight` other than 1.0 on a crossed edge makes this a weighted
+      # search.
+      def graph_path(from:, to:, type: nil, max_depth: 6)
+        from = graph_node_id(:from, from)
+        to = graph_node_id(:to, to)
+        unless max_depth.is_a?(Integer) && !max_depth.negative?
+          raise ArgumentError, "max_depth: must be a non-negative Integer, got #{max_depth.inspect}"
+        end
+
+        types = graph_types(type)
+
+        with_connection do |conn|
+          sql = "GRAPH PATH IN #{table_name} FROM #{conn.quote(from)} TO #{conn.quote(to)} MAX_DEPTH #{max_depth}"
+          graph_result(conn, sql + graph_label_clause(conn, types), [])
+        end
       end
 
       def graph_algo(algo, **options)
@@ -80,8 +109,8 @@ module NodeDB
       end
 
       def graph_delete_edge(from:, to:, type:)
-        graph_name!(:from, from)
-        graph_name!(:to, to)
+        from = graph_node_id(:from, from)
+        to = graph_node_id(:to, to)
         graph_type!(type)
         with_connection do |conn|
           sql = NodeDB::SQL::Graph.delete_edge(
@@ -121,8 +150,49 @@ module NodeDB
       private
 
       # NodeDB reads the quoted form of nil, `NULL`, as a name.
-      def graph_name!(argument, value)
+      def graph_node_id(argument, value)
+        value = graph_record_id(argument, value) if value.is_a?(ActiveRecord::Base)
         raise ArgumentError, "#{argument}: must not be nil or blank" if value.blank? || value.to_s.blank?
+
+        value
+      end
+
+      def graph_record_id(argument, record)
+        model = record.class
+        unless model.table_name == table_name
+          raise ArgumentError, "#{argument}: must be a record of #{table_name.inspect}, got a record of #{model.table_name.inspect}"
+        end
+        if model.composite_primary_key?
+          raise ArgumentError, "#{argument}: cannot be a record with a composite primary key, got #{model.primary_key.inspect}"
+        end
+
+        record.id
+      end
+
+      def graph_types(type)
+        return if type.nil?
+
+        # Array() turns a Hash into pairs.
+        types = (type.is_a?(Array) || type.is_a?(Set)) ? type.to_a : [type]
+        raise ArgumentError, "type: must name at least one edge type" if types.empty?
+
+        types.each { |name| graph_type!(name) }
+      end
+
+      def graph_label_clause(conn, types)
+        return "" unless types
+
+        " LABEL #{types.map { |name| conn.quote(name) }.join(", ")}"
+      end
+
+      # pgwire returns the result as JSON text. Native does the same for
+      # GRAPH PATH, and returns a decoded Hash for GRAPH TRAVERSE.
+      # No row, or a NULL cell, gives `empty`.
+      def graph_result(conn, sql, empty)
+        payload = NodeDB::Graph.silence_libpq_noise { conn.select_all(sql) }.first&.fetch("result")
+        return empty if payload.nil?
+
+        payload.is_a?(String) ? JSON.parse(payload) : payload
       end
 
       def graph_type!(type)

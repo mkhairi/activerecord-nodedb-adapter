@@ -12,6 +12,13 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ### Added
 
+- `graph_path(from:, to:, type:, max_depth:)` returns the node ids of the
+  shortest path, or `[]` when no path fits inside `max_depth:`. A `weight` other
+  than 1.0 on a crossed edge makes it a weighted search.
+- `graph_traverse` takes `type:`, one edge type or an Array or Set of them.
+- `graph_insert_edge`, `graph_delete_edge`, `graph_traverse` and `graph_path`
+  take a record of the same table as a node id and send its `id`. A record of
+  another table or with a composite primary key raises `ArgumentError`.
 - `create_rls_policy` and `drop_rls_policy` for NodeDB row policies. `change`
   can reverse both. A drop needs `using:` for that. See `docs/row_policies.md`.
 - `schema.rb` writes a comment for each row policy of a dumped collection.
