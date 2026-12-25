@@ -27,9 +27,9 @@ RSpec.describe NodeDB::DuplicateColumns do
 
     def stored = conn.select_rows("SELECT id, parent_id, title FROM #{name}").sort
 
-    # Older builds can return the other row on both sides. The values are then
-    # equal, and nothing raises.
-    it "raises for a record load, and changes no row", :needs_unreleased_server do
+    # Older builds can return the other row on both sides, so equal values raise
+    # too.
+    it "raises for a record load, and changes no row" do
       raw = "INNER JOIN #{name} p ON p.id = #{name}.parent_id"
       {
         "joins" => -> { node.joins(:parent).to_a },
@@ -59,10 +59,19 @@ RSpec.describe NodeDB::DuplicateColumns do
       expect(listed.joins(:parent).map { |r| [r.id, r.parent_id] }).to match_array(children)
     end
 
-    it "loads a row that is its own parent", :needs_unreleased_server do
+    it "raises for a row that is its own parent" do
+      conn.execute("DELETE FROM #{name}")
       node.create!(id: "s", parent_id: "s", title: "ts")
 
-      expect(node.joins(:parent).where(id: "s").map { |r| [r.id, r.title] }).to eq([%w[s ts]])
+      expect { node.joins(:parent).to_a }.to raise_error(ArgumentError, /twice/)
+      expect(node.preload(:parent).map { |r| [r.id, r.parent.id] }).to eq([%w[s s]])
+    end
+
+    it "raises for a computed or joined column under the name of a real column" do
+      ["*, upper(title) AS title", "*, 'x' AS title"].each do |columns|
+        expect { node.select(columns).to_a }.to raise_error(ArgumentError, /"title" twice.*use another alias/)
+      end
+      expect(node.select("*, upper(title) AS up").find("a").up).to eq("TA")
     end
 
     it "bulk writes change only the rows that the join matches", :needs_unreleased_server do
@@ -139,12 +148,14 @@ RSpec.describe NodeDB::DuplicateColumns do
 
     def result(columns, *rows) = ActiveRecord::Result.new(columns, rows)
 
-    it "raises only for one name with different values" do
+    it "raises for a repeated column list, and for one name with different values" do
       check = ->(*args) { described_class.check!(result(*args), model) }
 
       expect(check.call(%w[id title], ["a", "a"])).to be_nil
       expect(check.call(%w[id score id], ["a", 0.9, "a"], ["b", 0.5, "b"])).to be_nil
-      expect(check.call(%w[id id])).to be_nil
+      [[%w[id id]], [%w[id title id title], %w[a x a x]], [%w[id title id title], %w[a x b y]]].each do |args|
+        expect { check.call(*args) }.to raise_error(ArgumentError, /DupModel has the column "id" twice/)
+      end
       expect { check.call(%w[id score id], ["a", 0.9, "a"], ["b", 0.5, nil]) }
         .to raise_error(ArgumentError, /DupModel has the column "id" twice/)
     end

@@ -122,12 +122,14 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   `ids`, `count`, `exists?`, `update_all` and `delete_all` work. Use `preload`
   to load an association.
 - **Breaking**: a record load raises `ArgumentError` when the result has one
-  column name twice with different values. NodeDB returns the columns of both
-  sides for a join of a collection to itself, so `Node.joins(:parent)` gave
-  records with the id and values of the parent, and a write on one went to the
-  parent row. Select the columns by name, use `preload` or `eager_load`, or
-  set `enumerate_columns_in_select_statements = true` on the model. A computed
-  column under the name of a real column raises too.
+  column name twice with different values, or the whole column list twice.
+  NodeDB returns the columns of both sides for a join of a collection to
+  itself, so `Node.joins(:parent)` gave records with the id and values of the
+  parent, and a write on one went to the parent row. Select the columns by
+  name, use `preload` or `eager_load`, or set
+  `enumerate_columns_in_select_statements = true` on the model. A computed or
+  joined column under the name of a real column raises too, such as
+  `select("places.*, owners.title AS title")`. Give it another alias.
 
 ### Fixed
 

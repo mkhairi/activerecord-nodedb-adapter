@@ -335,6 +335,16 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
       end
     end
 
+    it "computes a cache_version after includes with a condition on the joined table" do
+      doc.collection_cache_versioning = true
+      conn.execute("UPDATE #{name} SET seen_at = '2026-01-02 03:04:05' WHERE id = 'b'")
+      relation = -> { doc.nearest_vector(query, limit: 3).includes(:kids).references(:kids).where(kid.arel_table[:doc_id].eq("b")) }
+
+      expect(relation.call.map(&:id)).to eq(%w[b])
+      expect(relation.call.cache_version(:seen_at)).to eq("1-20260102030405000000")
+      expect(relation.call.load.cache_version(:seen_at)).to eq("1-20260102030405000000")
+    end
+
     it "pick reads a raw column of the best row, with the limit of the search" do
       each_search do |_, search|
         picked = nil

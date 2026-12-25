@@ -145,8 +145,10 @@ module NodeDB
       # timestamp attribute, as after select(:id), gives no timestamp, so the
       # column is then read with the order and the limit of the search. A NULL
       # is skipped, as MAX does in SQL. Rails before 8.1.4 raises for it on
-      # loaded records.
+      # loaded records. An eager_load is loaded first, because a condition can
+      # name the joined table.
       def compute_cache_version(timestamp_column)
+        load if eager_loading?
         column = timestamp_column.to_s
         stamps = if loaded? && records.all? { |record| record.has_attribute?(column) }
           records.map { |record| record.read_attribute(column) }
