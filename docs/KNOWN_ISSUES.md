@@ -85,6 +85,30 @@ You write idiomatic AR; the adapter swallows the workaround:
   or more of them gets a comment line. `metric`, `m`, `ef_construction`,
   `quantization`, `storage_dtype` and `payload_indexes` are never in
   `schema.rb`, so a load uses the server defaults, such as `cosine`.
+- **The vector engine ignores `metric`, `m` and `ef_construction` when it
+  builds its index** — NodeDB always builds it with cosine, M 16 and EF 200.
+  With `metric: "l2"`, a search is correct at first and then misses near rows,
+  without an error. This starts when NodeDB seals a segment, by default at
+  65,536 rows. Create the index yourself, with the same metric, before the
+  first row is stored:
+
+  ```ruby
+  create_collection :items, engine: :vector,
+    engine_options: {vector_field: "embedding", dim: 384, metric: "l2"} do |t|
+    t.text :id, primary_key: true
+    t.vector :embedding, dim: 384
+  end
+  create_vector_index :idx_items_emb,
+    on: :items, column: :embedding, metric: :l2, dim: 384
+  ```
+
+  `create_vector_index` does not set `M` or `EF_CONSTRUCTION`. For those, run
+  `execute "CREATE VECTOR INDEX idx_items_emb ON items (embedding) METRIC L2 M
+  32 EF_CONSTRUCTION 400 DIM 384"` instead. To check a collection that holds
+  rows, run `SHOW VECTOR INDEX status ON items.embedding` and compare `metric`,
+  `hnsw_m` and `hnsw_ef_construction`. NodeDB cannot change them once the index
+  holds vectors: create a new collection with the index and copy the rows.
+  Found on `6dc90172e`.
 - **`schema.rb` does not hold row policies** — every task that loads
   `schema.rb` leaves them out: `db:schema:load`, `db:setup`, `db:reset`, and
   `db:prepare` or `db:migrate` on a missing or empty database when
