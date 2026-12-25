@@ -58,23 +58,67 @@ AuditLog.as_of(1.hour.ago).where(actor: "alice").count
 
 ### `as_of`
 
-`where`, `order`, `limit`, `count`, `sum`, `pluck`, `find` and `exists?` on the
-relation read the old state.
+`where`, `order`, `limit`, `offset`, `count`, `sum`, `pluck`, `find`, `exists?`,
+`find_each` and `in_batches` on the relation read the old state.
 
 Every bulk write on the relation raises `ArgumentError`: updates, deletes,
-inserts, upserts, counters, `create`, `new` and the `find_or_create_by` family.
-`merge`, `or`, `scoping` and `unscope(:readonly)` keep that.
+inserts, upserts, counters, `create`, `new`, `build`, `first_or_initialize`,
+`find_or_initialize_by` and the `find_or_create_by` family. `merge`, `or` and
+`unscope(:readonly)` keep that.
 
-`unscope(:from)`, `except(:from)` and `only(:where)` remove the time, so the
-relation reads the current rows. Writes on it still raise. `unscoped` gives a
-new relation that writes the current rows.
+### Where the guard does not hold
+
+A class method that you call on the relation, and a `scoping` block, run on the
+model. There `update_all` and `delete_all` raise. These calls do not pass through
+the relation, and they write current rows:
+
+- `create`, and `new` with `save`
+- `update_counters`, `increment_counter`, `decrement_counter`, `reset_counters`
+
+These calls give a relation without the guard:
+
+- `unscoped`
+- `default_scoped`, which also reads current rows
+- `except(:extending)` followed by a merge into another relation, such as
+  `AuditLog.all.merge(old.except(:extending))`
+
+### Reads of current rows
+
+- `merge` into a relation of another model drops the time, as in
+  `Item.joins(:order).merge(Order.as_of(time))`.
+- `preload`, `includes` without references, and associations read the other
+  table at the current time.
+- `unscope(:from)`, `except(:from)`, `only(:where)`, `default_scoped` and a later
+  `from` drop the time.
+- `reload`, `lock!` and `with_lock` read the current row.
+
+### Queries that the server rejects
+
+These raise `ActiveRecord::StatementInvalid`:
+
+- `joins`, `left_joins`, `eager_load` and `includes` with references
+- `lock`
+- `as_of` on the relation and on a subquery inside it
+- an `as_of` subquery without a `where`
+
+### Subqueries
+
+The server applies one `AS OF` to the whole statement. Do not use an `as_of`
+relation as a subquery or in `with`. `AuditLog.where(id: old.where(...).select(:id))`
+reads the outer rows at the old time too, without an error. A subquery inside an
+`as_of` relation also reads at that time. Load the ids first:
+
+```ruby
+ids = AuditLog.as_of(time).where(actor: "alice").pluck(:id)
+AuditLog.where(id: ids) # current rows
+```
 
 A record from `as_of` raises `ActiveRecord::ReadOnlyRecord` for `save`,
 `update`, `destroy`, `delete`, `touch`, `update_column`, `increment!` and
-`toggle!`. `reload` reads the current row, and the record stays read-only.
+`toggle!`. After `reload`, the record stays read-only.
 
-`includes`, `preload` and associations read and write current rows. To read
-another model at the same time, call `as_of` on it:
+Associations write current rows. To read another model at the same time, call
+`as_of` on it:
 
 ```ruby
 time = 1.hour.ago

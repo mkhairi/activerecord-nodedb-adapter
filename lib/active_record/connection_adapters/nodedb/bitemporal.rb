@@ -65,7 +65,8 @@ module NodeDB
 
     TOMBSTONE_VALID_UNTIL = -(2**63)
 
-    # Extends the relation of `as_of`. Chaining and `merge` keep it.
+    # Extends the relation of `as_of`. Chaining keeps it. docs/bitemporal.md
+    # lists the calls that leave it.
     module ReadOnlyRelation # :nodoc:
       # The writers of ActiveRecord::Relation, and the counter methods of the
       # model, which a relation passes on.
@@ -77,7 +78,7 @@ module NodeDB
         find_or_initialize_by create_or_find_by create_or_find_by!
       ].each do |writer|
         define_method(writer) do |*, **, &_block|
-          raise ArgumentError, "as_of returns a read-only relation. #{writer} would write the current rows"
+          raise ArgumentError, "as_of returns a read-only relation. It does not accept #{writer}"
         end
       end
 

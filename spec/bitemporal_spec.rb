@@ -139,7 +139,7 @@ RSpec.describe NodeDB::Bitemporal, :integration do
       it "keeps a literal OR of the scope apart from a later where" do
         either = BtOrder.where(Arel.sql("id = ? OR id = ?", "o1", "o2"))
 
-        expect(either.as_of(Time.now + 60).where(status: "shipped").pluck(:id)).to eq(["o1"])
+        expect(either.as_of(Time.now + 60).where(status: "placed").pluck(:id)).to eq(["o2"])
       end
 
       it "yields each record to a load block" do
@@ -168,7 +168,7 @@ RSpec.describe NodeDB::Bitemporal, :integration do
       let(:current) do
         -> { BtOrder.order(:id).map { |r| r.attributes.values_at("id", "status", "n", "seen_at") } }
       end
-      let(:refusal) { [ArgumentError, /as_of returns a read-only relation/] }
+      let(:refusal) { [ArgumentError, /as_of returns a read-only relation\. It does not accept /] }
       let(:now) { BtOrder.as_of(Time.now + 60) }
 
       before { BtOrder.where(id: "o1").update_all(n: 5) }
@@ -238,6 +238,16 @@ RSpec.describe NodeDB::Bitemporal, :integration do
           expect { call.call(now) }.to raise_error(*refusal)
           expect(current.call).to eq(rows)
         end
+      end
+
+      # The limit of the guard that docs/bitemporal.md states.
+      it "does not stop create! or a counter in a scoping block" do
+        now.scoping do
+          BtOrder.create!(id: "o3", status: "new")
+          BtOrder.increment_counter(:n, "o1")
+        end
+
+        expect(BtOrder.order(:id).pluck(:id, :n)).to eq([["o1", 6], ["o2", nil], ["o3", nil]])
       end
 
       it "cannot be joined to a plain relation with or" do

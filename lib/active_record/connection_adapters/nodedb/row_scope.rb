@@ -6,7 +6,7 @@ module NodeDB
     # Returns `relation` with its conditions in parentheses, or raises
     # ArgumentError. `where`, `none`, `default_scope`, STI and an order pass. A
     # select passes too, because it does not change which rows match.
-    # `select_all` replaces it.
+    # `select_all` replaces it. `as_of` applies it.
     def self.check(relation, helper, limit_argument: false)
       clause = unsupported_clause(relation)
       return group_conditions(relation) unless clause
