@@ -3,7 +3,7 @@
 NodeDB spatial uses R*-tree indexing, geohash, H3, and OGC predicates
 compatible with PostGIS function names.
 
-> **Status on NodeDB 0.7.2 (`6dc90172e`):** geometry writes, the read
+> **Status on NodeDB 0.7.2 (`afd208b`):** geometry writes, the read
 > accessors (`ST_AsText`, `ST_X`, `ST_Y`) and the three helpers below work
 > over pgwire and native. Some relation methods raise on the two filters. See
 > [Limits](#limits).

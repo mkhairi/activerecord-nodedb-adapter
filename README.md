@@ -2,7 +2,7 @@
 
 > ## ⚠️ ALPHA — DO NOT USE IN PRODUCTION
 >
-> Version: **`0.1.0.alpha.34`**. Requires NodeDB **0.7.2**, upstream
+> Version: **`0.1.0.alpha.35`**. Requires NodeDB **0.7.2**, upstream
 > `main` at `6dc90172e` or newer, and
 > `nodedb-ruby >= 0.1.0.alpha.23`.
 >
@@ -43,10 +43,10 @@ handling and SQL building.
 | Migration DSL     | Working — `create_collection` (with `bitemporal:` flag), `create_vector_index`, `drop_collection` |
 | Model concerns    | Vector, SparseVector, Graph (with `graph_path`, `graph_stats`), Timeseries, Spatial, KV, FTS, HybridSearch |
 | Ops surface       | `show_stats` / `show_metrics` / `show_memory` / `show_roles` / `show_tenant` / `show_tenants` / `set_tenant` |
-| Test suite        | 721 examples against live NodeDB on `9d7f4d910` |
+| Test suite        | 1196 examples against live NodeDB on `9d7f4d910` |
 | Rails versions    | 8.1, checked on 8.1.4.1 |
 | Ruby versions     | 4.0+ (developed on 4.0.1) |
-| NodeDB versions   | **0.7.2**, `main` at `6dc90172e` or newer (suite last run 2026-12-25 on `9d7f4d910`) |
+| NodeDB versions   | **0.7.2**, `main` at `6dc90172e` or newer (suite last run 2026-12-26 on `9d7f4d910`) |
 | Sample app        | [mkhairi/nodedb-on-rails](https://github.com/mkhairi/nodedb-on-rails) (Rails 8.1, full CRUD demo across every NodeDB engine + ops dashboard + personalized PageRank + bitemporal AuditLog) |
 
 ## Installation
@@ -167,17 +167,17 @@ class Article < ApplicationRecord
 end
 
 Article.search_vector(:embedding, query_embedding, limit: 10)
-# => [{ "surrogate" => 12, "distance" => 0.043 }, ...]
+# => [{ "id" => "a1", "surrogate" => 12, "distance" => 0.043 }, ...]
 
 Article.where(tenant_id: 1).search_vector(:embedding, query_embedding)  # applies the scope
 
 Article.nearest_vector(query_embedding, limit: 10)  # records with search_distance
 ```
 
-The result rows expose NodeDB's internal surrogate IDs and the distance
-under the index `metric`. See [`docs/vector.md`](docs/vector.md).
-The rows leave out the document's other fields, so look up content with a
-follow-up `find` if needed.
+The rows of `search_vector` hold the `id`, NodeDB's internal surrogate ID and
+the distance under the index `metric`. They leave out the document's other
+fields. `nearest_vector` returns a relation of whole records. See
+[`docs/vector.md`](docs/vector.md).
 
 ### Sparse vector search
 
@@ -565,7 +565,7 @@ one there that is meant to stay unsaved:
 class Article < ApplicationRecord
   attribute :embedding, :vector       # Array<Float>     <-> "[0.1, 0.2, ...]"
   attribute :payload,   :json         # Hash / Array     <-> JSON string
-  attribute :geom,      :geometry     # String: write WKT; a GEOMETRY column reads GeoJSON
+  attribute :geom,      :geometry     # String: write WKT or a GeoJSON Hash; a GEOMETRY column reads GeoJSON
 end
 
 Article.new(embedding: [0.1, 0.2, 0.3], payload: { source: "demo" })
@@ -706,7 +706,7 @@ Moved to [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md) — NodeDB-side
 quirks grouped by user impact (adapter-compensated, requires awareness).
 Per-bug reproductions and workaround history
 live in the [issue tracker](https://github.com/mkhairi/activerecord-nodedb-adapter/issues?q=%22%5Bupstream%3ANodeDB%5D%22).
-The full suite last passed on 2026-12-25 against upstream `9d7f4d910`. The
+The full suite last passed on 2026-12-26 against upstream `9d7f4d910`. The
 known issues were not retested one by one on that build.
 
 ## License
