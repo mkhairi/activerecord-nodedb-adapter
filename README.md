@@ -323,6 +323,12 @@ Time-travel rows come back as `Array<Hash>`, because history rows carry
 the extra `_ts_system` column. The helpers apply the scope. In `versions`
 and `history`, the scope filters each version on its own values.
 
+### CRDT collections
+
+`engine_options: {crdt: true}` makes a document collection a CRDT collection.
+A second `create!` with the same id replaces the row without an error, and
+`upsert` raises. See [`docs/crdt.md`](docs/crdt.md).
+
 ## Idiomatic querying
 
 Hash-conditions, conditional counts, and qualified projections work

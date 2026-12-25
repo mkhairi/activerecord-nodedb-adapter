@@ -73,6 +73,9 @@ keeps types, sequences and functions.
 | Columnar (analytics) | plain ActiveRecord | [columnar.md](columnar.md) |
 | Bitemporal (versioned rows) | plain ActiveRecord + raw autocommit writes | [bitemporal.md](bitemporal.md) |
 
+CRDT is an option of a document collection, not an engine. See
+[crdt.md](crdt.md).
+
 Upstream quirks and their status live in
 [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md); operational helpers
 (`show_stats` / `show_metrics` / `show_memory` / `show_roles` /

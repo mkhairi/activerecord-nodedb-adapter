@@ -99,6 +99,76 @@ RSpec.describe "CRDT collections" do
         expect(rows).to eq([["1", "taken", nil], ["2", "free", nil]])
       end
 
+      it "creates, finds, updates, rolls back and destroys rows" do
+        model.create!(id: "1", title: "a", body: "b")
+        model.find("1").update!(title: "c")
+        expect(model.where(id: "1").update_all(n: 2)).to eq(1)
+        expect(model.where(title: "c").pluck(:id, :body, :n)).to eq([["1", "b", 2]])
+
+        model.transaction do
+          model.create!(id: "2")
+          raise ActiveRecord::Rollback
+        end
+        expect(model.pluck(:id)).to eq(["1"])
+
+        model.find("1").destroy
+        expect(model.count).to eq(0)
+      end
+
+      it "replaces the whole row for create! and insert_all! with an id that exists" do
+        model.create!(id: "1", title: "a", body: "b")
+        model.create!(id: "1", title: "c")
+        expect(rows).to eq([["1", "c", nil]])
+
+        model.find("1").update!(body: "d")
+        model.insert_all!([{id: "1", title: "e"}, {id: "2", title: "f"}])
+        expect(rows).to eq([["1", "e", nil], ["2", "f", nil]])
+      end
+
+      it "refuses insert, insert_all, upsert and upsert_all" do
+        %i[insert upsert].each do |write|
+          expect { model.public_send(write, {id: "1", title: "a"}) }.to raise_error(ActiveRecord::StatementInvalid, /not supported/)
+          expect { model.public_send(:"#{write}_all", [{id: "1", title: "a"}]) }.to raise_error(ActiveRecord::StatementInvalid, /not supported/)
+        end
+        expect(model.count).to eq(0)
+      end
+
+      it "updates and deletes many rows only by primary key" do
+        %w[1 2].each { |id| model.create!(id: id, title: "a", n: 1) }
+
+        by_key = [ActiveRecord::StatementInvalid, /target rows by primary key/]
+        [model, model.where(title: "a")].each do |scope|
+          expect { scope.update_all(title: "b") }.to raise_error(*by_key)
+          expect { scope.delete_all }.to raise_error(*by_key)
+        end
+        expect { model.find("1").increment!(:n) }.to raise_error(ActiveRecord::StatementInvalid, /non-literal/)
+        expect { model.update_counters("1", n: 1) }.to raise_error(ActiveRecord::StatementInvalid, /non-literal/)
+        expect(model.order(:id).pluck(:title, :n)).to eq([["a", 1], ["a", 1]])
+
+        expect(model.where(id: %w[1 2]).update_all(title: "b")).to eq(2)
+        expect(model.where(id: %w[1 2]).delete_all).to eq(2)
+      end
+
+      it "refuses create! without an id" do
+        expect { model.create!(title: "a") }.to raise_error(ActiveRecord::NotNullViolation)
+
+        schemaless = "#{table}_s"
+        conn.create_collection(schemaless, engine_options: {crdt: true})
+        notes = Class.new(ActiveRecord::Base) do
+          self.table_name = schemaless
+          self.primary_key = "id"
+          def self.name = "CrdtNote"
+        end
+        expect { notes.create! }.to raise_error(ActiveRecord::StatementInvalid, /RETURNING/)
+      ensure
+        purge(schemaless) if schemaless
+      end
+
+      it "is refused on a KV collection" do
+        expect { conn.create_kv("#{table}_kv", engine_options: {crdt: true}) }
+          .to raise_error(ActiveRecord::StatementInvalid, /only supported on document collections/)
+      end
+
       describe "the schema dump" do
         let(:other) { "#{table}_b" }
 

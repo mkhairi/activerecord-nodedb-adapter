@@ -215,6 +215,13 @@ You write idiomatic AR; the adapter swallows the workaround:
     which rows `insert_all` skipped.
   - A raw `connection.insert` that sets the key returns `nil`.
   - A `returning:` list other than the primary key raises.
+- **A CRDT collection replaces a row without an error** — `create!` and
+  `insert_all!` with an id that exists replace the whole row, and columns that
+  you do not give become NULL. Use a new id for each row.
+- **A CRDT collection refuses some writes** — `insert`, `insert_all`, `upsert`,
+  `upsert_all`, `increment!`, `update_counters` and `create!` without an id
+  raise. `update_all` and `delete_all` raise without a condition on the primary
+  key. See [crdt.md](crdt.md).
 - **`count`, `distinct` and `size` on an unloaded relation raise on
   `within_bbox` and `within_distance`** — NodeDB rejects an aggregate or a
   DISTINCT over a spatial filter. Use `.pluck(:id).size`. `count` with no

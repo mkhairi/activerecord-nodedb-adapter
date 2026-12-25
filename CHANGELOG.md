@@ -10,6 +10,10 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Added
+
+- `docs/crdt.md` lists which calls work on a CRDT collection.
+
 ### Fixed
 
 - A unique violation in a transaction on a CRDT collection raises
