@@ -101,6 +101,29 @@ RSpec.describe NodeDB::Spatial, :integration do
           expect(ordered.reselect(:id).map(&:id)).to eq(%w[near far none])
         end
 
+        it "works with reverse_order and distinct" do
+          expect(ordered.reverse_order.map(&:id)).to eq(%w[none far near])
+          expect(ordered.distinct.map(&:id)).to eq(%w[near far none])
+          expect(ordered.distinct.pluck(:id)).to eq(%w[near far none])
+        end
+
+        # Rails counts the primary key of an eager_load itself.
+        it "leaves the count of an eager_load to Rails" do
+          twins = "#{name}_t"
+          conn.execute("CREATE COLLECTION #{twins} (id TEXT PRIMARY KEY, title TEXT) WITH (engine='document_strict')")
+          stub_const("TestTwin", Class.new(ActiveRecord::Base) { self.table_name = twins })
+          model.has_one :twin, class_name: "TestTwin", foreign_key: :id, primary_key: :id
+          statements = []
+          log = ->(*, payload) { statements << payload[:sql] }
+          count = ActiveSupport::Notifications.subscribed(log, "sql.active_record") do
+            ordered.eager_load(:twin).count
+          end
+          expect(count).to eq(3)
+          expect(statements.last).to include(%(COUNT(DISTINCT "#{name}"."id")))
+        ensure
+          conn.drop_collection(twins, if_exists: true)
+        end
+
         it "keeps the select of the scope before it" do
           relation = model.select(:id).order_by_distance(lat: 1.5, lon: 3.1)
           expect(relation.map { |r| r.attributes.keys }).to all(eq(%w[id geom distance]))

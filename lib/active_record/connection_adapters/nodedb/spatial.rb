@@ -15,7 +15,7 @@ module NodeDB
     # `reselect` removes the distance, and then Rails counts as usual.
     module CountRows # :nodoc:
       def count(column_name = nil)
-        return super if block_given? || column_name || select_values.none? { |v| v.to_s.start_with?("*, ST_Distance(") }
+        return super if block_given? || column_name || eager_loading? || select_values.none? { |v| v.to_s.start_with?("*, ST_Distance(") }
 
         super(:all)
       end

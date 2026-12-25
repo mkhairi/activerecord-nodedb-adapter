@@ -224,8 +224,8 @@ You write idiomatic AR; the adapter swallows the workaround:
   key. See [crdt.md](crdt.md).
 - **`count`, `distinct` and `size` on an unloaded relation raise on
   `within_bbox` and `within_distance`** — NodeDB rejects an aggregate or a
-  DISTINCT over a spatial filter. Use `.pluck(:id).size`. `count` with no
-  argument also raises on `order_by_distance`.
+  DISTINCT over a spatial filter. Use `.pluck(:id).size`. After a filter,
+  `ids`, `pluck` and `count` also raise on `order_by_distance`.
   [spatial.md](spatial.md#limits) lists the other limits.
 - **Native connections run without prepared statements** — the native
   shim has no `prepare`.

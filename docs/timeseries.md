@@ -45,8 +45,9 @@ Metric.select(Metric.time_bucket("5 minutes"))
 
 `group_by_bucket(interval, column: :timestamp)` returns a relation that is
 grouped by `time_bucket`. Call a calculation on it: `count`, `sum`,
-`average`, `minimum` or `maximum`. The result is a Hash with a `Time` key in
-UTC for each bucket.
+`average`, `minimum` or `maximum`. The result is a Hash with a `Time` key for
+each bucket. The key is in UTC with `ActiveRecord.default_timezone = :utc`,
+the Rails default. It is not a `TimeWithZone`. Call `in_time_zone` to show it.
 
 ```ruby
 Metric.group_by_bucket("1 hour").average(:cpu)
@@ -56,12 +57,14 @@ Metric.group(:host).group_by_bucket("5 minutes").count
 # => { ["web-01", 2026-05-09 10:00:00 UTC] => 1, ... }
 ```
 
-- The order of the keys is not fixed. Use `.sort.to_h` for time order.
+- The order of the keys is not fixed. Use `.sort.to_h` for time order. It
+  raises when a key is `nil` or holds a `nil`, so remove those keys first.
 - A bucket with no rows has no key. `{}` means that no row matches.
 - Loading the relation itself raises, because it selects every column.
 - `column:` must hold a time: a `TIMESTAMP` column, or a `BIGINT` column of
-  epoch milliseconds. A column with upper-case letters raises. A number
-  column that holds no time gives wrong keys and no error.
+  epoch milliseconds. NodeDB reads the name in lower case, so `"TS"` names
+  the column `ts`. A column that is declared with upper-case letters raises.
+  A number column that holds no time gives wrong keys and no error.
 - A NULL value has the key `nil`. On released 0.7.2, a NULL `TIMESTAMP` in a
   timeseries collection reads as 1970-01-01 and goes into that bucket.
 - The interval follows the `time_bucket` rule below. NodeDB rejects an
