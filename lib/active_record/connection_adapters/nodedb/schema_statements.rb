@@ -199,6 +199,33 @@ module ActiveRecord
           execute_nodedb("DROP INDEX #{name}")
         end
 
+        # CREATE RLS POLICY: the server shows and changes only the rows that
+        # match `using:`. A superuser login bypasses policies.
+        #
+        # `using:` is SQL and goes to the server as written. Pass developer
+        # input only. `for:` is :read, :write or :all. A `restrictive: true`
+        # policy must pass in addition to the permissive ones.
+        #
+        #   create_rls_policy "own rows", on: :notes, using: "owner = $auth.username"
+        def create_rls_policy(name, on:, using:, for: :all, restrictive: false, if_not_exists: false)
+          operation = binding.local_variable_get(:for)
+          unless %i[read write all].include?(operation)
+            raise ArgumentError, "create_rls_policy for: must be :read, :write or :all, not #{operation.inspect}"
+          end
+          raise ArgumentError, "create_rls_policy using: must not be blank" if using.blank?
+
+          execute_nodedb("CREATE RLS POLICY #{"IF NOT EXISTS " if if_not_exists}" \
+            "#{quote_column_name(name)} ON #{quote_table_name(on)} " \
+            "FOR #{operation.upcase} USING (#{using})#{" RESTRICTIVE" if restrictive}")
+        end
+
+        # `using:`, `for:`, `restrictive:` and `if_not_exists:` do nothing here.
+        # A rollback needs the first three to create the policy again.
+        def drop_rls_policy(name, on:, using: nil, for: nil, restrictive: nil, if_exists: false, if_not_exists: nil)
+          execute_nodedb("DROP RLS POLICY #{"IF EXISTS " if if_exists}" \
+            "#{quote_column_name(name)} ON #{quote_table_name(on)}")
+        end
+
         # List all collections in the current database.
         def collections
           execute_nodedb(NodeDB::SQL::Collection.show).map { |r| r["name"] }

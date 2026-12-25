@@ -10,6 +10,15 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Added
+
+- `create_rls_policy` and `drop_rls_policy` for NodeDB row policies. `change`
+  can reverse both. A drop needs `using:` for that. See `docs/row_policies.md`.
+- `schema.rb` writes a comment for each row policy of a dumped collection.
+  NodeDB does not report the predicate, so a schema load creates no policy. A
+  login that cannot list policies gets a comment that the server did not list
+  them. Before, the dump left policies out without a word.
+
 ## [0.1.0.alpha.34] — 2026-12-25
 
 Tracks NodeDB upstream 0.7.2 at `9d7f4d910`. Requires NodeDB upstream

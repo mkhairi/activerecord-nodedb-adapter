@@ -45,7 +45,7 @@ module ActiveRecord
         ].freeze
 
         # Override Rails' `tables(stream)` step — emit our own DSL for each
-        # NodeDB collection, then each materialized view.
+        # NodeDB collection, then each materialized view and row policy.
         def tables(stream)
           views = materialized_views
           # SHOW COLLECTIONS lists the target of each view, except a STREAMING
@@ -59,6 +59,7 @@ module ActiveRecord
             dump_collection(name, stream)
           end
           dump_views(views.reject { |view| skipped?(view["name"]) }, stream)
+          dump_row_policies(stream)
         end
 
         private
@@ -102,6 +103,23 @@ module ActiveRecord
           streaming.each do |view|
             stream.puts "  # #{view_label(view)} is not dumped: NodeDB does not report the query of a STREAMING view."
           end
+        end
+
+        # A comment only: NodeDB does not report the predicate of a policy.
+        def dump_row_policies(stream)
+          policies = probe { @connection.execute_nodedb("SHOW RLS POLICIES").to_a }
+          policies.select { |policy| @dumped.include?(policy["collection"]) }
+            .sort_by { |policy| policy.values_at("collection", "name") }
+            .each do |policy|
+              name, collection = policy.values_at("name", "collection").map(&:inspect)
+              stream.puts "  # row policy #{name} on #{collection} is not dumped: NodeDB does not report its predicate."
+              stream.puts "  # A schema load leaves the rows of #{collection} open until the app creates the policy again."
+            end
+        rescue ActiveRecord::QueryAborted
+          raise
+        rescue ActiveRecord::StatementInvalid
+          stream.puts "  # Row policies are unknown: the server did not list them for this login."
+          stream.puts "  # A schema load creates no policy. The app must create each one again."
         end
 
         def view_label(view)
