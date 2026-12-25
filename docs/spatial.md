@@ -108,14 +108,18 @@ Place.within_distance(lat: 40.75, lon: -73.98, meters: 1000)
 
 A `group` on an `order_by_distance` relation raises.
 
-With `joins`, `left_joins` or `eager_load`, `ids`, `count`, `exists?` and the
-two writes work, but loading records raises `ArgumentError`. The `*` in the
+With `joins`, `left_joins`, `eager_load` or a `has_many :through`, `ids`,
+`count`, `exists?`, `update_all` and `delete_all` work, but loading records
+raises `ArgumentError`. The `*` in the
 select list takes the joined columns too, and a joined `id` replaces the id of
 the record. Use `preload`, or `includes` without `references`:
 
 ```ruby
 Place.order_by_distance(lat: 40.75, lon: -73.98).preload(:owner)
 ```
+
+The check reads `joins`, `left_joins` and `eager_load` only. A join that is
+written inside `from(...)` still loads, and the joined `id` replaces the id.
 
 The distance expression names the geometry column without its table. When the
 joined table has a column of the same name, `ids` and `pluck` raise.

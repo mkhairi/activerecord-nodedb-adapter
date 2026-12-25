@@ -30,9 +30,9 @@ module NodeDB
       # The `*` also selects the columns of a joined table, and a joined `id`
       # replaces the id of the record. NodeDB cannot take `"table".*` here.
       def exec_main_query(async: false)
-        if distance_selected? && (eager_loading? || joins_values.any? || left_outer_joins_values.any?)
+        if !null_relation? && distance_selected? && (eager_loading? || joins_values.any? || left_outer_joins_values.any?)
           raise ArgumentError, "order_by_distance cannot load records with a join or eager_load, " \
-            "because a joined column replaces the column of the same name. Use preload"
+            "because a joined column replaces the column of the same name. Use preload, or reselect the columns"
         end
 
         super

@@ -202,6 +202,31 @@ RSpec.describe NodeDB::Spatial, :integration do
           expect(ordered.joins(:owner).reselect(:id).map(&:id)).to eq(%w[near far])
         end
 
+        it "returns [] for none, with a join" do
+          expect(ordered.joins(:owner).none.to_a).to eq([])
+        end
+
+        it "raises for a has_many :through, which joins" do
+          stub_const("TestOwnedPlace", place)
+          TestOwner.has_many :places, class_name: "TestOwnedPlace", foreign_key: :owner_id
+          place.has_many :neighbours, through: :owner, source: :places
+          neighbours = place.find("near").neighbours.order_by_distance(lat: 1.5, lon: 3.1)
+
+          expect { neighbours.to_a }.to raise_error(ArgumentError, /preload/)
+          expect(neighbours.ids).to eq(%w[near far])
+        end
+
+        it "writes through a join only the rows that the join matches" do
+          conn.execute("INSERT INTO #{places} (id, geom, owner_id) VALUES ('lone', ST_MakePoint(3.2, 1.6), 'gone')")
+          owned = -> { conn.select_rows("SELECT id, title FROM #{owners}") }
+
+          expect(ordered.joins(:owner).update_all(owner_id: "o1")).to eq(2)
+          expect(rows).to eq([["far", "o1"], ["lone", "gone"], ["near", "o1"]])
+          expect(ordered.joins(:owner).delete_all).to eq(2)
+          expect(rows).to eq([["lone", "gone"]])
+          expect(owned.call).to eq([["o1", "first"]])
+        end
+
         it "preloads the owner, and a write changes only that record" do
           records = ordered.preload(:owner).to_a
           expect(records.map(&:id)).to eq(%w[near far])
