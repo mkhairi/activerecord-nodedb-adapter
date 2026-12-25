@@ -429,6 +429,10 @@ and `execute_nodedb` have no inverse. In `change`, a rollback raises
 `ActiveRecord::IrreversibleMigration` before it runs any SQL. Use `up` and
 `down` for these.
 
+`create_rls_policy` rolls back too, and `drop_rls_policy` rolls back with
+`using:`. `schema.rb` does not keep row policies. See
+[`docs/row_policies.md`](docs/row_policies.md).
+
 A dropped collection keeps its name until NodeDB purges it, so `db:migrate`
 after `db:rollback` can raise. See
 [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md#requires-user-awareness).
