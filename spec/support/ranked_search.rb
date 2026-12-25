@@ -147,6 +147,10 @@ RSpec.shared_examples "a ranked search" do
     expect(record.search_score).to be_a(Float)
   end
 
+  it "loads after a later select(:id), which repeats the id column" do
+    expect(search(doc.all).select(:id).map(&:id)).to eq(search(doc.all).map(&:id))
+  end
+
   it "returns records with all columns, which can be saved" do
     record = search(doc.where(id: "b")).first
     expect(record.attributes.keys).to include(*doc.column_names)
@@ -226,15 +230,17 @@ RSpec.shared_examples "a ranked search" do
       [search(scope, limit: 3).cache_version(:seen_at), search(scope, limit: 3).cache_version("seen_at"),
         search(scope, limit: 3).load.cache_version(:seen_at)].uniq
     end
+    # The records of the second scope have no timestamp attribute.
+    scopes = [doc.all, doc.select(:id)]
     ids = search(doc.all, limit: 3).ids
 
-    expect(versions.call(doc.all)).to eq(["3"])
+    expect(scopes.map(&versions)).to all(eq(["3"]))
     conn.execute("UPDATE #{name} SET seen_at = '2025-01-02 03:04:05' WHERE id = '#{ids[0]}'")
     conn.execute("UPDATE #{name} SET seen_at = '2026-01-02 03:04:05.123456' WHERE id = '#{ids[1]}'")
     # Newer, and outside the limit.
     others = (%w[a b c d z] - ids).map { |id| "'#{id}'" }.join(", ")
     conn.execute("UPDATE #{name} SET seen_at = '2027-01-02 03:04:05' WHERE id IN (#{others})")
-    expect(versions.call(doc.all)).to eq(["3-20260102030405123456"])
+    expect(scopes.map(&versions)).to all(eq(["3-20260102030405123456"]))
     expect(versions.call(doc.where(id: "nothing"))).to eq(["0"])
     expect(versions.call(doc.none)).to eq(["0"])
 

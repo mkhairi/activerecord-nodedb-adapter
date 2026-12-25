@@ -141,12 +141,20 @@ module NodeDB
       def find_take = load && super
       def find_take_with_limit(...) = load && super
 
-      # Rails drops the order to compute this in SQL. The loaded records give
-      # the size and the newest timestamp. A record without one is skipped, as
-      # MAX does in SQL. Rails before 8.1.4 raises for it on loaded records.
+      # Rails drops the order to compute this in SQL. A record without the
+      # timestamp attribute, as after select(:id), gives no timestamp, so the
+      # column is then read with the order and the limit of the search. A NULL
+      # is skipped, as MAX does in SQL. Rails before 8.1.4 raises for it on
+      # loaded records.
       def compute_cache_version(timestamp_column)
-        newest = records.filter_map { |record| record.read_attribute(timestamp_column) }.max
-        newest ? "#{records.size}-#{newest.utc.to_fs(model.cache_timestamp_format)}" : records.size.to_s
+        column = timestamp_column.to_s
+        stamps = if loaded? && records.all? { |record| record.has_attribute?(column) }
+          records.map { |record| record.read_attribute(column) }
+        else
+          except(:eager_load, :includes, :preload, :distinct).pluck(column)
+        end
+        newest = stamps.compact.max
+        newest ? "#{stamps.size}-#{newest.utc.to_fs(model.cache_timestamp_format)}" : stamps.size.to_s
       end
     end
 

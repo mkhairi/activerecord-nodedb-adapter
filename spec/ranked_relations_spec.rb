@@ -308,7 +308,7 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
     # Rails before 8.1.4 raises on loaded records when only some have a timestamp.
     it "cache_version and cache_key give the size and the newest timestamp of its rows" do
       relations = searches.values.map(&:first).map { |search| ->(scope) { search.call(scope, limit: 3) } }
-      relations << ->(scope) { doc.nearest_vector(query, limit: 3).merge(scope).eager_load(:kids) }
+      relations << ->(scope) { scope.nearest_vector(query, limit: 3).eager_load(:kids) }
       expect_versions = lambda do |version, scope = doc.all|
         relations.each do |relation|
           expect(relation.call(scope).cache_version(:seen_at)).to eq(version)
@@ -324,6 +324,8 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
       # Newer, and outside the limit.
       conn.execute("UPDATE #{name} SET seen_at = '2027-01-02 03:04:05' WHERE id = 'd'")
       expect_versions.call("3-20260102030405123456")
+      # These records have no timestamp attribute.
+      expect_versions.call("3-20260102030405123456", doc.select(:id))
       expect_versions.call("0", doc.where(id: "nothing"))
       expect_versions.call("0", doc.none)
 
@@ -420,6 +422,12 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
         expect(record.attributes.keys).to contain_exactly("id", "body", "nodedb_search_#{reader.to_s.split("_").last}")
           .or contain_exactly("body", "nodedb_search_#{reader.to_s.split("_").last}")
         expect(record.public_send(reader)).to be_a(Float)
+      end
+    end
+
+    it "loads after a later select(:id), which repeats the id column" do
+      each_search do |label, search, ids|
+        expect(search.call(doc.all).select(:id).map(&:id)).to eq(ids), label
       end
     end
 
