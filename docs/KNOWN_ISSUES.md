@@ -9,9 +9,9 @@ comments). This list tracks the **latest upstream
 only** — resolved issues are pruned (git history and the CHANGELOG
 keep the record).
 
-Last retested: **2026-12-24** (nodedb 0.7.2, `6dc90172e`). The full suite
-passed on it. The notes below name the older builds of each entry's own
-retest. Upstream `main` at
+Last suite run: **2026-12-25** (nodedb 0.7.2, `9d7f4d910`). The full suite
+passed on it. The entries were not retested one by one on that build. The
+notes below name the older builds of each entry's own retest. Upstream `main` at
 `8fd197474` fixes BUG-097 and BUG-098. `7e636b3ff` fixed BUG-095, so its
 note is pruned. `cab3268e4` fixed
 BUG-092 and BUG-094. `05905cb68` fixed BUG-086, BUG-090, BUG-091 and
