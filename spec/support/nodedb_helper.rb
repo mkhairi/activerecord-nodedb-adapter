@@ -1,4 +1,6 @@
 require "uri"
+require "pg"
+require "nodedb"
 require "active_record"
 require "activerecord-nodedb-adapter"
 
@@ -100,9 +102,37 @@ module NodedbHelper
   end
 end
 
+# The server allows 120 logins a minute from one address, on both ports
+# together, and it counts good logins too. Its limit is a token bucket: 120
+# tokens, and one more each 0.5 s. A fast machine empties it. So each example
+# waits, before it starts, until 30 tokens are left. That covers the example
+# that logs in most (12) and the before(:all) and after(:all) hooks next to
+# it. No connect waits, so timing specs keep their meaning.
+module LoginPacing
+  LOCK = Mutex.new
+  @full_at = 0.0
+
+  def self.now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+  def self.count = LOCK.synchronize { @full_at = [@full_at, now].max + 0.5 }
+
+  # 90 used tokens need 45 s to come back.
+  def self.pause = sleep([@full_at - now - 45, 0].max)
+
+  def new(...)
+    LoginPacing.count
+    super
+  end
+end
+PG::Connection.singleton_class.prepend(LoginPacing)
+NodeDB::Native::Connection.singleton_class.prepend(LoginPacing)
+PG::Connection.prepend(Module.new { def reset = LoginPacing.count && super })
+
 NODEDB_AVAILABLE = NodedbHelper.connect! != false
 
 RSpec.configure do |config|
+  config.before(:each) { LoginPacing.pause if NODEDB_AVAILABLE }
+
   config.before(:each, :integration) do
     skip "NodeDB not available" unless NODEDB_AVAILABLE
   end
