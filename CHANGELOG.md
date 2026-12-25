@@ -15,6 +15,13 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 - `group_by_bucket(interval, column: :timestamp)` on a `NodeDB::Timeseries`
   model. It groups by `time_bucket`, so `count`, `sum`, `average`, `minimum`
   and `maximum` work without raw SQL. The keys are Times.
+- `graph_path(from:, to:, type:, max_depth:)` returns the node ids of the
+  shortest path, or `[]` when no path fits inside `max_depth:`. A `weight` other
+  than 1.0 on a crossed edge makes it a weighted search.
+- `graph_traverse` takes `type:`, one edge type or an Array or Set of them.
+- `graph_insert_edge`, `graph_delete_edge`, `graph_traverse` and `graph_path`
+  take a record of the same table as a node id and send its `id`. A record of
+  another table or with a composite primary key raises `ArgumentError`.
 - `create_rls_policy` and `drop_rls_policy` for NodeDB row policies. `change`
   can reverse both. A drop needs `using:` for that. See `docs/row_policies.md`.
 - `schema.rb` writes a comment for each row policy of a dumped collection.
@@ -46,6 +53,17 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   `JSON` column does. An assigned String that holds JSON is parsed. Before, it
   was stored as a JSON string. Stored text that is not valid JSON reads as the
   String. Before, it read as `nil`.
+- **Breaking**: a schema read takes the collection name as written. For a
+  collection stored as `notes`, `primary_key("Notes")`, `columns("Notes")` and
+  `column_exists?("Notes", ...)` raise `ActiveRecord::StatementInvalid`, and
+  `data_source_exists?("Notes")` over native is `false`, as it is over pgwire.
+  `create_collection "Notes"` sends the name bare, so it stores `notes`.
+  `drop_collection "Notes"` sends the name bare too, so it drops `notes`.
+  `kv_collection?("Notes")` and `schemaless_collection?("Notes")` raise. A raw
+  `INSERT INTO Notes` still works. A model with `self.table_name = "Notes"`
+  now raises on `column_names`, `new`, `where` with a Hash, and `find_by_sql`
+  that returns a row. Before, those worked, and its queries raised. Set
+  `self.table_name = "notes"`.
 
 ### Fixed
 
@@ -58,6 +76,11 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   rows with no geometry. `update_all` and `delete_all` work too, so a call
   that raised can now change rows. After `within_distance` or `within_bbox`,
   `count`, `ids`, `pluck`, `update_all` and `delete_all` still raise.
+- A model on a collection with upper-case letters in its name loads its columns
+  and primary key, so it reads and writes records. Before, the load raised, or
+  read the columns of a lower-case collection of the same name.
+- `data_source_exists?` over native finds a collection with upper-case letters
+  in its name.
 - An in-place change of a JSON column is saved over the native transport. This
   covers a nested Hash key, an Array `<<` and a `store_accessor` write. Before,
   `save!` sent no UPDATE and raised nothing. It also covers a column that the
