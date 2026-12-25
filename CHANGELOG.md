@@ -10,6 +10,11 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+## [0.1.0.alpha.35] — 2026-12-26
+
+Tracks NodeDB upstream 0.7.2 at `9d7f4d910`. Requires NodeDB upstream
+`main` at `6dc90172e` or newer and `nodedb-ruby >= 0.1.0.alpha.23`.
+
 ### Added
 
 - `nearest_vector(column = nil, embedding, limit:)` returns a relation of
@@ -57,10 +62,10 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   `average`, `minimum`, `maximum`, `group`, `distinct.pluck`, `distinct.pick`,
   `distinct.count(:column)`, `count("DISTINCT column")`, `unscope(:order)`,
   `except(:order)`, `only` without the order, and a merge into an ordered or
-  offset relation raise `ArgumentError`. Before, they read or wrote rows outside
-  the ranking, or returned duplicates. For `unscope`, `except`, `only` and a
-  merge, the error raises when the relation runs. `fts_search` and
-  `nearest_vector` do the same.
+  offset relation raise `ArgumentError`. Before, some raised a NodeDB error. The
+  others read or wrote rows outside the ranking, or returned duplicates. For
+  `unscope`, `except`, `only` and a merge, the error raises when the relation
+  runs. `fts_search` and `nearest_vector` do the same.
 - **Breaking**: `preload` and `includes` of an association whose scope is
   `nearest_sparse` or `hybrid_search` raise `ArgumentError` for more than one
   owner. Before, one `limit:` counted the rows of all owners, so an owner got
@@ -101,9 +106,9 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   not a bare identifier. Before, `nil` and `""` became 0.0, and `"3.1abc"`
   became 3.1.
 - **Breaking**: `attribute :name, :json` uses the adapter's JSON type, as a
-  `JSON` column does. An assigned String that holds JSON is parsed. Before, it
-  was stored as a JSON string. Stored text that is not valid JSON reads as the
-  String. Before, it read as `nil`.
+  `JSON` column does. An assigned String that holds JSON is parsed. Before, a
+  `TEXT` column or an undeclared field stored it as a JSON string. Stored text
+  that is not valid JSON reads as the String. Before, it read as `nil`.
 - **Breaking**: a schema read takes the collection name as written. For a
   collection stored as `notes`, `primary_key("Notes")`, `columns("Notes")` and
   `column_exists?("Notes", ...)` raise `ActiveRecord::StatementInvalid`, and
@@ -127,7 +132,9 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   itself, so `Node.joins(:parent)` gave records with the id and values of the
   parent, and a write on one went to the parent row. Select the columns by
   name, use `preload` or `eager_load`, or set
-  `enumerate_columns_in_select_statements = true` on the model. A computed or
+  `enumerate_columns_in_select_statements = true` on the model. On a build
+  before `9d7f4d910`, use `preload`, because the other three can return NULL
+  values there. See `docs/KNOWN_ISSUES.md`. A computed or
   joined column under the name of a real column raises too, such as
   `select("places.*, owners.title AS title")`. Give it another alias.
 
