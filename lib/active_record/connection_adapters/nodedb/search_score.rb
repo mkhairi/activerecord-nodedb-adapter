@@ -135,6 +135,21 @@ module NodeDB
 
       private
 
+      # NodeDB ignores DISTINCT in a ranked search of one collection. With the
+      # primary key in the select list no two rows are equal, so only a select
+      # list without it returns duplicates. A join applies DISTINCT.
+      def exec_queries(&block)
+        super.tap do |loaded|
+          next unless distinct_value && primary_key && joins_values.empty? && left_outer_joins_values.empty?
+          next if loaded.none? { |record| Array(primary_key).any? { |key| record._read_attribute(key).nil? } }
+
+          # load_async marks the relation as loaded before this runs.
+          reset
+          raise ArgumentError, "a ranked search cannot load distinct records without the primary key, because " \
+            "NodeDB returns duplicates. Load the records, and call uniq on the values in Ruby"
+        end
+      end
+
       # `first`, `second` and `take` load the relation. Rails gives them their
       # own LIMIT and OFFSET, and NodeDB scores a row by the LIMIT best ones.
       def find_nth_with_limit(...) = load && super

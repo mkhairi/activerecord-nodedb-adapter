@@ -370,6 +370,107 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
       expect { doc.fts_search("solar").distinct.to_a }.to raise_error(ActiveRecord::StatementInvalid, /DISTINCT/)
     end
 
+    context "a distinct load" do
+      let(:things_name) { "test_articles_d#{suffix}" }
+      let(:thing) do
+        table = things_name
+        kid_class = kid.name
+        stub_const("RankedThing", Class.new(ActiveRecord::Base) do
+          self.table_name = table
+          self.primary_key = "id"
+          include NodeDB::Vector
+          include NodeDB::SparseVector
+
+          vector_column :embedding, dim: 3
+          sparse_vector_column :terms
+          has_many :kids, class_name: kid_class, foreign_key: "doc_id"
+        end)
+      end
+      let(:near) do
+        {
+          "nearest_vector" => ->(scope) { scope.nearest_vector([0.0, 0.0, 0.0], limit: 5) },
+          "nearest_sparse" => ->(scope) { scope.nearest_sparse(:terms, {1 => 1.0}, limit: 5) }
+        }
+      end
+      let(:refusal) { /load distinct records without the primary key/ }
+
+      # "a" and "b" differ in the id only.
+      before do
+        conn.create_collection(things_name, engine: :document_strict, id: false) do |t|
+          t.text :id, primary_key: true
+          t.text :topic
+          t.vector :embedding, dim: 3
+          t.sparse_vector :terms
+        end
+        [["a", "x", 1.0, 3.0], ["b", "x", 1.0, 3.0], ["c", "y", 2.0, 1.0]].each do |id, topic, distance, weight|
+          conn.execute("INSERT INTO #{things_name} (id, topic, embedding, terms) " \
+            "VALUES ('#{id}', '#{topic}', ARRAY[#{distance}, 0.0, 0.0], '{1: #{weight}}')")
+        end
+      end
+
+      after { conn.drop_collection(things_name, if_exists: true) }
+
+      it "raises without the primary key, on each call" do
+        near.each do |label, search|
+          relation = search.call(thing.all).reselect(:topic).distinct
+
+          [:to_a, :load, :first, :to_a].each do |call|
+            expect { relation.public_send(call) }.to raise_error(ArgumentError, refusal), "#{label} #{call}"
+          end
+          expect(relation).not_to be_loaded
+          expect { search.call(thing.all).reselect(:topic).distinct.load_async.to_a }.to raise_error(ArgumentError, refusal)
+          expect { search.call(thing.select(:topic)).distinct.to_a }.to raise_error(ArgumentError, refusal), label
+        end
+      end
+
+      # The model gets its own pool, which an async executor must exist for.
+      it "raises on each call after an asynchronous load_async" do
+        executor = ActiveRecord.async_query_executor
+        ActiveRecord.async_query_executor = :global_thread_pool
+        thing.establish_connection(ActiveRecord::Base.connection_db_config.configuration_hash)
+        ActiveRecord::Base.asynchronous_queries_tracker.start_session
+        begin
+          near.each do |label, search|
+            relation = search.call(thing.all).reselect(:topic).distinct.load_async
+
+            expect(relation).to be_scheduled, label
+            2.times { expect { relation.to_a }.to raise_error(ArgumentError, refusal), label }
+            expect(relation).not_to be_loaded
+          end
+        ensure
+          ActiveRecord::Base.asynchronous_queries_tracker.finalize_session(true)
+          thing.remove_connection
+          ActiveRecord.async_query_executor = executor
+        end
+      end
+
+      it "keeps the records when the primary key is selected" do
+        near.each do |label, search|
+          [search.call(thing.all).distinct, search.call(thing.all).select(:topic).distinct].each do |relation|
+            expect(relation.map(&:id)).to match_array(%w[a b c]), label
+          end
+        end
+      end
+
+      # The kids of the shared setup belong to "b", "c" and "e".
+      it "is applied by NodeDB with a join" do
+        joined = thing.nearest_vector([0.0, 0.0, 0.0], limit: 5).joins(:kids)
+
+        expect(joined.map(&:id)).to eq(%w[b b b c])
+        expect(joined.distinct.map(&:id)).to eq(%w[b c])
+        expect(joined.reselect(:topic).distinct.map { |hit| [hit.id, hit.topic] }).to eq([[nil, "x"], [nil, "y"]])
+      end
+
+      it "needs each column of a composite primary key" do
+        composite = Class.new(thing) { self.primary_key = ["topic", "id"] }
+
+        near.each do |label, search|
+          expect(search.call(composite.all).distinct.to_a.size).to eq(3), label
+          expect { search.call(composite.all).reselect(:topic).distinct.to_a }.to raise_error(ArgumentError, refusal), label
+        end
+      end
+    end
+
     it "preloads the associations of the records" do
       each_search do |_, search|
         hits = search.call(doc.all).includes(:kids).to_a
