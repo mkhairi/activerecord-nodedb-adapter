@@ -85,11 +85,16 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
     end
 
     def seed
-      conn.execute("DELETE FROM #{name}")
       rows.each do |id, tenant, title, body, embedding|
         vector = embedding ? "ARRAY#{embedding}" : "NULL"
         conn.execute("INSERT INTO #{name} (id, tenant, title, body, embedding) VALUES ('#{id}', '#{tenant}', '#{title}', '#{body}', #{vector})")
       end
+    end
+
+    # A DELETE that matches no row fails at random on released 0.7.2.
+    def reseed
+      conn.execute("DELETE FROM #{name}")
+      seed
     end
 
     def sql_of
@@ -596,18 +601,18 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
       each_search do |label, search|
         left = -> { rows.map(&:first) - doc.ids }
 
-        seed
+        reseed
         expect(search.call(doc.all).limit(2).update_all(mark: "x")).to eq(2), label
         expect(doc.where(mark: "x").ids).to match_array(%w[a b])
         expect(search.call(doc.all).limit(1).update_all(mark: "y")).to eq(1)
         expect(doc.where(mark: "y").ids).to eq(%w[a])
         expect(search.call(doc.where(tenant: "t2"), limit: 2).delete_all).to eq(2)
         expect(left.call).to match_array(%w[a c])
-        seed
+        reseed
         expect(search.call(doc.all, limit: 2).destroy_all.map(&:id)).to eq(%w[a b])
         expect(left.call).to match_array(%w[a b])
       end
-      seed
+      reseed
       expect(doc.nearest_vector(query, limit: 2).eager_load(:kids).delete_all).to eq(2)
       expect(doc.ids).to match_array(%w[c d e n])
     end
