@@ -509,11 +509,11 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
         thing.has_many :peers, -> { nearest_vector([0.0, 0.0, 0.0], limit: 5).distinct },
           class_name: "RankedThing", primary_key: :topic, foreign_key: :topic
         owner = thing.find("a")
-        built = owner.peers.build
+        built = Array.new(2) { owner.peers.build }
         owner.peers.load
 
-        expect(owner.peers.to_a).to include(built)
-        expect(owner.peers.map(&:id)).to contain_exactly("a", "b", nil)
+        expect(owner.peers.to_a).to include(*built)
+        expect(owner.peers.map(&:id)).to contain_exactly("a", "b", nil, nil)
       end
     end
 
