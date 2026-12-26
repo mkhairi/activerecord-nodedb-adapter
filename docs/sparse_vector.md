@@ -79,8 +79,10 @@ lock, a CTE, or `includes` with references raises `ArgumentError`.
 - **`exists?(id)`, `find` and `find_by`** filter before the ranking, as `where`
   does. They can match a row that `limit:` leaves out.
 - **`limit`** after the search replaces `limit:`.
-- **`unscope(:limit)`** returns every row of the scope that the search matches,
-  ranked. With `hybrid_search` NodeDB raises instead.
+- **`unscope(:limit)`** with `nearest_sparse` returns at most 10 rows, without an
+  error. Use a larger `limit` there. With `hybrid_search` NodeDB raises. With the
+  other searches it returns every row of the scope that the search matches,
+  ranked.
 - **`update_all`, `delete_all` and `destroy_all`** write only to the rows of the
   relation.
 - **`order`** after the search sorts ties only.
@@ -94,6 +96,8 @@ lock, a CTE, or `includes` with references raises `ArgumentError`.
 - **`group`** raises `ArgumentError`.
 - **`distinct.pluck`, `distinct.pick`, `distinct.count(:column)` and
   `count("DISTINCT column")`** raise `ArgumentError`. Use `hits.pluck(...).uniq`.
+- **`select(...).distinct`** after `nearest_vector` or `nearest_sparse` keeps the
+  duplicates, without an error. Use `hits.map(&:topic).uniq`.
 - **`reverse_order`** raises `ActiveRecord::IrreversibleOrderError`.
 - **`or`** joins two searches that differ only in their conditions. With a plain
   relation it raises `ArgumentError`.
