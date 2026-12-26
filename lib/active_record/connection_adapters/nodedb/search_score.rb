@@ -58,11 +58,18 @@ module NodeDB
     # out ORDER BY or changes LIMIT. The ranking decides which rows match, so
     # that query is about other rows than the relation returns.
     module Ranking # :nodoc:
-      # `count` and `exists?` read the ranked keys. Rails drops ORDER BY there,
-      # which counts rows that share no dimension with a sparse query.
+      # `count` and `exists?` read the ranked keys, and `count` with DISTINCT
+      # loads the records. Rails drops ORDER BY there, which counts rows that
+      # share no dimension with a sparse query.
       def count(column_name = nil)
         return super if block_given?
-        return ids.then(&:size) if [nil, :all, "*"].include?(column_name)
+        if [nil, :all, "*"].include?(column_name)
+          return ids.then(&:size) unless distinct_rows?
+
+          # The keys say nothing about equal rows, so count the loaded records.
+          size = (loaded? ? self : clone).load.size
+          return @async ? ActiveRecord::Promise::Complete.new(size) : size
+        end
 
         if column_name.to_s.match?(/\A\s*DISTINCT\b/i)
           raise ArgumentError, "a ranked search cannot count distinct values. Use pluck(...).uniq.size"
@@ -135,12 +142,16 @@ module NodeDB
 
       private
 
+      def distinct_rows?
+        distinct_value || select_values.grep(String).any? { |value| value.match?(/\A\s*DISTINCT\b/i) }
+      end
+
       # NodeDB ignores DISTINCT in a ranked search of one collection. Rows are
       # equal only when the select list leaves out the primary key. DISTINCT
       # allows no equal rows, so equal rows mean a wrong result.
       def exec_queries(&block)
         super.tap do |loaded|
-          next unless distinct_value || select_values.grep(String).any? { |value| value.match?(/\A\s*DISTINCT\b/i) }
+          next unless distinct_rows?
 
           rows = loaded.select(&:persisted?).map(&:attributes_before_type_cast)
           next if rows.uniq.size == rows.size

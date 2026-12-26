@@ -423,6 +423,46 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
         end
       end
 
+      it "raises for duplicate rows, on each count" do
+        near.each do |label, search|
+          relation = -> { search.call(thing.all).reselect(:topic).distinct }
+          counts = {
+            "count" => -> { relation.call.count },
+            "count(:all)" => -> { relation.call.count(:all) },
+            "size" => -> { relation.call.size },
+            "many?" => -> { relation.call.many? },
+            "calculate" => -> { relation.call.calculate(:count, :all) },
+            "async_count" => -> { relation.call.async_count.value },
+            "DISTINCT in the select list" => -> { search.call(thing.all).reselect("DISTINCT topic").count }
+          }
+
+          counts.each do |call, count|
+            expect { count.call }.to raise_error(ArgumentError, refusal), "#{label} #{call}"
+          end
+        end
+      end
+
+      it "counts the records it loads" do
+        near.each do |label, search|
+          all = -> { search.call(thing.all).distinct }
+          topics = -> { search.call(thing.where(id: %w[a c])).reselect(:topic).distinct }
+
+          expect([all.call.to_a.size, all.call.count, all.call.size, all.call.async_count.value]).to eq([3, 3, 3, 3]), label
+          expect([topics.call.to_a.size, topics.call.count, topics.call.size]).to eq([2, 2, 2]), label
+        end
+      end
+
+      it "count does not load the relation, and sends no query once it is loaded" do
+        near.each do |label, search|
+          relation = search.call(thing.all).distinct
+
+          expect(relation.count).to eq(3), label
+          expect(relation).not_to be_loaded
+          relation.load
+          expect(sql_of { expect([relation.count, relation.size]).to eq([3, 3]) }).to be_empty, label
+        end
+      end
+
       # The model gets its own pool, which an async executor must exist for.
       it "raises on each call after an asynchronous load_async" do
         executor = ActiveRecord.async_query_executor
@@ -459,6 +499,12 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
         expect(joined.map(&:id)).to eq(%w[b b b c])
         expect(joined.distinct.map(&:id)).to eq(%w[b c])
         expect(joined.reselect(:topic).distinct.map { |hit| [hit.id, hit.topic] }).to eq([[nil, "x"], [nil, "y"]])
+
+        # Now three keys have two topics.
+        kid.create!(id: "k5", doc_id: "a")
+        topics = -> { joined.reselect(:topic).distinct }
+        expect(joined.distinct.ids).to match_array(%w[a b c])
+        expect([topics.call.to_a.size, topics.call.count, topics.call.size]).to eq([2, 2, 2])
       end
 
       it "raises for DISTINCT in the select list" do
@@ -493,6 +539,8 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
         relation = thing.where(topic: other.select(:topic)).nearest_vector([0.0, 0.0, 0.0], limit: 5)
 
         expect(relation.reselect(:topic).distinct.map(&:topic)).to eq(%w[x y])
+        expect(relation.reselect(:topic).distinct.count).to eq(2)
+        expect(relation.reselect(:topic).distinct.size).to eq(2)
       ensure
         conn.drop_collection(others, if_exists: true)
       end
