@@ -80,7 +80,7 @@ module NodeDB
           "outside the ranking. Use pluck and compute it in Ruby"
       end
 
-      # DISTINCT without the score in the select list returns duplicates.
+      # NodeDB ignores DISTINCT here, so the values keep their duplicates.
       def pluck(*column_names)
         if distinct_value
           raise ArgumentError, "a ranked search cannot pluck distinct values, because NodeDB returns duplicates. " \
@@ -134,6 +134,23 @@ module NodeDB
       end
 
       private
+
+      # NodeDB ignores DISTINCT in a ranked search of one collection. Rows are
+      # equal only when the select list leaves out the primary key. DISTINCT
+      # allows no equal rows, so equal rows mean a wrong result.
+      def exec_queries(&block)
+        super.tap do |loaded|
+          next unless distinct_value || select_values.grep(String).any? { |value| value.match?(/\A\s*DISTINCT\b/i) }
+
+          rows = loaded.select(&:persisted?).map(&:attributes_before_type_cast)
+          next if rows.uniq.size == rows.size
+
+          # load_async marks the relation as loaded before this runs.
+          reset
+          raise ArgumentError, "a ranked search cannot load these distinct records, because NodeDB returns duplicates. " \
+            "Remove distinct, and call uniq on the values in Ruby"
+        end
+      end
 
       # `first`, `second` and `take` load the relation. Rails gives them their
       # own LIMIT and OFFSET, and NodeDB scores a row by the LIMIT best ones.

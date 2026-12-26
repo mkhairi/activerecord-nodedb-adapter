@@ -10,6 +10,13 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking**: `distinct` on `nearest_vector` or `nearest_sparse` raises
+  `ArgumentError` when NodeDB returns duplicates. That needs a select list
+  without the primary key, as in `hits.reselect(:topic).distinct`, because NodeDB
+  ignores DISTINCT there. `distinct.pluck` already raised.
+
 ### Documentation
 
 - The notes on a failed unique index in a migration, the vector engine options,
