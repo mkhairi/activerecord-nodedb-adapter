@@ -12,8 +12,8 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ### Added
 
-- `show_tenants` without a name lists every tenant. A nil or blank name still
-  raises `ArgumentError`.
+- `show_tenants` without a name lists every tenant, as does
+  `show_tenants(:all)`. A nil or blank name still raises `ArgumentError`.
 
 ## [0.1.0.alpha.36] — 2026-12-26
 

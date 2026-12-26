@@ -336,8 +336,10 @@ module ActiveRecord
         show_command("SHOW TENANT #{ref}").first
       end
 
-      # SHOW TENANTS lists every tenant. With a name, SHOW TENANTS WITH NAME
-      # returns the tenant of that name (any case) and raises when there is none.
+      # SHOW TENANTS lists every tenant: call with no argument, or with :all.
+      # With a name, SHOW TENANTS WITH NAME returns the tenants of that name,
+      # ignoring case, and raises StatementInvalid when there is none. Pass the
+      # String "all" to look up a tenant named all.
       # NodeDB takes the name as a bare identifier (no SQL string quoting),
       # so the name must match a strict identifier pattern; non-matching
       # input raises ArgumentError.

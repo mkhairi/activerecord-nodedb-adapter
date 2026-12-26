@@ -684,7 +684,7 @@ end
 - [x] `create_collection ..., bitemporal: true` — NodeDB `BITEMPORAL` collection modifier; AR models read and write bitemporal collections, and the schema dumper round-trips the flag
 - [x] `Model.graph_stats(verbose:, as_of:)` + `connection.graph_stats(collection:, verbose:, as_of:)` — `SHOW GRAPH STATS`, scoped form
 - [x] `Graph#graph_algo(:pagerank, personalization: {...})` — personalized PageRank with Hash → JSON encoding (via nodedb-ruby `SQL::Graph.algo`)
-- [x] `connection.show_stats / show_metrics / show_memory / show_roles / show_tenant / show_tenants / set_tenant` — operational SHOW surface; `show_tenants` lists every tenant, or the one of a given name; tenant identifier args validated through a strict allowlist to avoid SQL-injection through the bare-identifier interpolation
+- [x] `connection.show_stats / show_metrics / show_memory / show_roles / show_tenant / show_tenants / set_tenant` — operational SHOW surface; `show_tenants` lists every tenant, or those of a given name, ignoring case; tenant identifier args validated through a strict allowlist to avoid SQL-injection through the bare-identifier interpolation
 - [x] Sample Rails 8 app with full CRUD walkthrough: [mkhairi/nodedb-on-rails](https://github.com/mkhairi/nodedb-on-rails)
 - [x] Migration column methods: `t.vector :embedding, dim: 384`,
       `t.sparse_vector :terms` and `t.geometry :geom` work inside `create_collection` / `create_table`

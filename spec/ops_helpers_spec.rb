@@ -62,6 +62,11 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter, :integration do
         .to raise_error(ArgumentError, /outside the safe set/)
     end
 
+    it "raises for a nil or blank name" do
+      expect { conn.show_tenants(nil) }.to raise_error(ArgumentError, /outside the safe set/)
+      expect { conn.show_tenants("") }.to raise_error(ArgumentError, /outside the safe set/)
+    end
+
     %w[pg native].each do |transport|
       context "over #{transport}" do
         include_context "native transport" if transport == "native"
@@ -69,9 +74,10 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter, :integration do
         let(:tenant) { "ops_tenant_#{SecureRandom.hex(4)}" }
 
         before { conn.execute("CREATE TENANT #{tenant}") }
-        after { conn.execute("DROP TENANT #{tenant}") }
+        after { conn.execute("DROP TENANT IF EXISTS #{tenant}") }
 
         it "lists every tenant without a name" do
+          expect(conn.send(:native_transport?)).to be(transport == "native")
           rows = conn.show_tenants
 
           expect(rows.map { |r| r["tenant_id"].to_i }).to include(0)
@@ -83,9 +89,9 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter, :integration do
           expect(conn.show_tenants(tenant.upcase).map { |r| r["name"] }).to eq([tenant])
         end
 
-        it "raises for a nil or blank name" do
-          expect { conn.show_tenants(nil) }.to raise_error(ArgumentError, /outside the safe set/)
-          expect { conn.show_tenants("") }.to raise_error(ArgumentError, /outside the safe set/)
+        it "takes the String \"all\" as a name and the Symbol :all as no name" do
+          expect { conn.show_tenants("all") }.to raise_error(ActiveRecord::StatementInvalid, /not found/)
+          expect(conn.show_tenants(:all).map { |r| r["name"] }).to include(tenant)
         end
       end
     end
