@@ -336,12 +336,16 @@ module ActiveRecord
         show_command("SHOW TENANT #{ref}").first
       end
 
-      # SHOW TENANTS WITH NAME <prefix> — tenants matching a name filter.
-      # NodeDB takes the filter as a bare identifier (no SQL string quoting),
-      # so the filter must match a strict identifier pattern; non-matching
+      # SHOW TENANTS lists every tenant. With a name, SHOW TENANTS WITH NAME
+      # returns the tenant of that name (any case) and raises when there is none.
+      # NodeDB takes the name as a bare identifier (no SQL string quoting),
+      # so the name must match a strict identifier pattern; non-matching
       # input raises ArgumentError.
-      def show_tenants(name_filter)
-        show_command("SHOW TENANTS WITH NAME #{validate_tenant_identifier!(name_filter.to_s)}")
+      # A nil or blank name raises: a missing name must not list every tenant.
+      def show_tenants(name = :all)
+        return show_command("SHOW TENANTS") if name == :all
+
+        show_command("SHOW TENANTS WITH NAME #{validate_tenant_identifier!(name.to_s)}")
       end
 
       # Whitelist for tenant name / filter identifiers passed to SHOW TENANT

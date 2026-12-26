@@ -1,4 +1,6 @@
 require "spec_helper"
+require "securerandom"
+require_relative "support/ranked_search"
 
 # NodeDB operational SHOW commands surfaced as adapter helpers.
 RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter, :integration do
@@ -50,7 +52,7 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter, :integration do
   end
 
   describe "#show_tenants" do
-    it "returns Array<Hash> for a name filter (empty when no match)" do
+    it "raises when no tenant has the name" do
       expect { conn.show_tenants("nonexistent_xyz_filter") }
         .to raise_error(ActiveRecord::StatementInvalid, /not found/)
     end
@@ -58,6 +60,34 @@ RSpec.describe ActiveRecord::ConnectionAdapters::NodedbAdapter, :integration do
     it "rejects filters with characters outside the safe identifier set" do
       expect { conn.show_tenants("evil'; DROP COLLECTION articles --") }
         .to raise_error(ArgumentError, /outside the safe set/)
+    end
+
+    %w[pg native].each do |transport|
+      context "over #{transport}" do
+        include_context "native transport" if transport == "native"
+
+        let(:tenant) { "ops_tenant_#{SecureRandom.hex(4)}" }
+
+        before { conn.execute("CREATE TENANT #{tenant}") }
+        after { conn.execute("DROP TENANT #{tenant}") }
+
+        it "lists every tenant without a name" do
+          rows = conn.show_tenants
+
+          expect(rows.map { |r| r["tenant_id"].to_i }).to include(0)
+          expect(rows.map { |r| r["name"] }).to include(tenant)
+        end
+
+        it "returns only the tenant of the given name, in any case" do
+          expect(conn.show_tenants(tenant).map { |r| r["name"] }).to eq([tenant])
+          expect(conn.show_tenants(tenant.upcase).map { |r| r["name"] }).to eq([tenant])
+        end
+
+        it "raises for a nil or blank name" do
+          expect { conn.show_tenants(nil) }.to raise_error(ArgumentError, /outside the safe set/)
+          expect { conn.show_tenants("") }.to raise_error(ArgumentError, /outside the safe set/)
+        end
+      end
     end
   end
 
