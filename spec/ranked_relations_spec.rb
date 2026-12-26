@@ -85,11 +85,17 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
     end
 
     def seed
-      conn.execute("DELETE FROM #{name}")
       rows.each do |id, tenant, title, body, embedding|
         vector = embedding ? "ARRAY#{embedding}" : "NULL"
         conn.execute("INSERT INTO #{name} (id, tenant, title, body, embedding) VALUES ('#{id}', '#{tenant}', '#{title}', '#{body}', #{vector})")
       end
+    end
+
+    # Only for a collection with rows. On released 0.7.2 a DELETE that matches
+    # no row fails at random.
+    def reseed
+      conn.execute("DELETE FROM #{name}")
+      seed
     end
 
     def sql_of
@@ -423,6 +429,48 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
         end
       end
 
+      it "raises for duplicate rows, on each count" do
+        near.each do |label, search|
+          relation = -> { search.call(thing.all).reselect(:topic).distinct }
+          counts = {
+            "count" => -> { relation.call.count },
+            "count(:all)" => -> { relation.call.count(:all) },
+            "count(\"*\")" => -> { relation.call.count("*") },
+            "size" => -> { relation.call.size },
+            "many?" => -> { relation.call.many? },
+            "one?" => -> { relation.call.one? },
+            "calculate" => -> { relation.call.calculate(:count, :all) },
+            "async_count" => -> { relation.call.async_count.value },
+            "DISTINCT in the select list" => -> { search.call(thing.all).reselect("DISTINCT topic").count }
+          }
+
+          counts.each do |call, count|
+            expect { count.call }.to raise_error(ArgumentError, refusal), "#{label} #{call}"
+          end
+        end
+      end
+
+      it "counts the records it loads" do
+        near.each do |label, search|
+          all = -> { search.call(thing.all).distinct }
+          topics = -> { search.call(thing.where(id: %w[a c])).reselect(:topic).distinct }
+
+          expect([all.call.to_a.size, all.call.count, all.call.size, all.call.async_count.value]).to eq([3, 3, 3, 3]), label
+          expect([topics.call.to_a.size, topics.call.count, topics.call.size]).to eq([2, 2, 2]), label
+        end
+      end
+
+      it "count does not load the relation, and sends no query once it is loaded" do
+        near.each do |label, search|
+          relation = search.call(thing.all).distinct
+
+          expect(relation.count).to eq(3), label
+          expect(relation).not_to be_loaded
+          relation.load
+          expect(sql_of { expect([relation.count, relation.size]).to eq([3, 3]) }).to be_empty, label
+        end
+      end
+
       # The model gets its own pool, which an async executor must exist for.
       it "raises on each call after an asynchronous load_async" do
         executor = ActiveRecord.async_query_executor
@@ -459,6 +507,12 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
         expect(joined.map(&:id)).to eq(%w[b b b c])
         expect(joined.distinct.map(&:id)).to eq(%w[b c])
         expect(joined.reselect(:topic).distinct.map { |hit| [hit.id, hit.topic] }).to eq([[nil, "x"], [nil, "y"]])
+
+        # Now three keys have two topics.
+        kid.create!(id: "k5", doc_id: "a")
+        topics = -> { joined.reselect(:topic).distinct }
+        expect(joined.distinct.ids).to match_array(%w[a b c])
+        expect([topics.call.to_a.size, topics.call.count, topics.call.size]).to eq([2, 2, 2])
       end
 
       it "raises for DISTINCT in the select list" do
@@ -493,6 +547,8 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
         relation = thing.where(topic: other.select(:topic)).nearest_vector([0.0, 0.0, 0.0], limit: 5)
 
         expect(relation.reselect(:topic).distinct.map(&:topic)).to eq(%w[x y])
+        expect(relation.reselect(:topic).distinct.count).to eq(2)
+        expect(relation.reselect(:topic).distinct.size).to eq(2)
       ensure
         conn.drop_collection(others, if_exists: true)
       end
@@ -514,6 +570,17 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
 
         expect(owner.peers.to_a).to include(*built)
         expect(owner.peers.map(&:id)).to contain_exactly("a", "b", nil, nil)
+      end
+
+      it "counts an association and keeps its built records" do
+        thing.has_many :peers, -> { nearest_vector([0.0, 0.0, 0.0], limit: 5).distinct },
+          class_name: "RankedThing", primary_key: :topic, foreign_key: :topic
+        owner = thing.find("a")
+        built = owner.peers.build
+
+        expect([owner.peers.count, owner.peers.many?]).to eq([2, true])
+        expect(owner.association(:peers).target).to eq([built])
+        expect(owner.association(:peers)).not_to be_loaded
       end
     end
 
@@ -548,18 +615,18 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
       each_search do |label, search|
         left = -> { rows.map(&:first) - doc.ids }
 
-        seed
+        reseed
         expect(search.call(doc.all).limit(2).update_all(mark: "x")).to eq(2), label
         expect(doc.where(mark: "x").ids).to match_array(%w[a b])
         expect(search.call(doc.all).limit(1).update_all(mark: "y")).to eq(1)
         expect(doc.where(mark: "y").ids).to eq(%w[a])
         expect(search.call(doc.where(tenant: "t2"), limit: 2).delete_all).to eq(2)
         expect(left.call).to match_array(%w[a c])
-        seed
+        reseed
         expect(search.call(doc.all, limit: 2).destroy_all.map(&:id)).to eq(%w[a b])
         expect(left.call).to match_array(%w[a b])
       end
-      seed
+      reseed
       expect(doc.nearest_vector(query, limit: 2).eager_load(:kids).delete_all).to eq(2)
       expect(doc.ids).to match_array(%w[c d e n])
     end

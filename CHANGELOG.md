@@ -15,7 +15,13 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 - **Breaking**: `distinct` on `nearest_vector` or `nearest_sparse` raises
   `ArgumentError` when NodeDB returns duplicates. That needs a select list
   without the primary key, as in `hits.reselect(:topic).distinct`, because NodeDB
-  ignores DISTINCT there. `distinct.pluck` already raised.
+  ignores DISTINCT there. `count` and `size` raise too. `distinct.pluck` already
+  raised.
+
+### Fixed
+
+- `count` and `size` of a `distinct` ranked search agree with its records. With a
+  join and a select list without the primary key, they counted the keys.
 
 ### Documentation
 

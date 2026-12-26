@@ -98,8 +98,9 @@ lock, a CTE, or `includes` with references raises `ArgumentError`.
   `count("DISTINCT column")`** raise `ArgumentError`. Use `hits.pluck(...).uniq`.
 - **`distinct`** after `nearest_vector` or `nearest_sparse` keeps the records.
   When the select list leaves out the primary key, as in
-  `hits.reselect(:topic).distinct`, NodeDB can return equal rows. The load then
-  raises `ArgumentError`. Use `hits.map(&:topic).uniq`.
+  `hits.reselect(:topic).distinct`, NodeDB can return equal rows. The load,
+  `count` and `size` then raise `ArgumentError`. `ids` still reads the keys. Use
+  `hits.map(&:topic).uniq`.
 - **`reverse_order`** raises `ActiveRecord::IrreversibleOrderError`.
 - **`or`** joins two searches that differ only in their conditions. With a plain
   relation it raises `ArgumentError`.
