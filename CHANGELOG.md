@@ -15,6 +15,9 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 - The notes on a failed unique index in a migration, the vector engine options,
   `sparse_score` and sparse vector text name the builds that they apply to:
   before `79440ea82`, released 0.7.2 included.
+- Known issues: NodeDB ignores the direction and `DISTINCT` of a sort by
+  `vector_distance` or `sparse_score`, and a join with a subquery needs its
+  columns by name.
 
 ## [0.1.0.alpha.35] — 2026-12-26
 

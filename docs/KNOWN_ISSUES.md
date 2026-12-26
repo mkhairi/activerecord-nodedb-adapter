@@ -260,6 +260,26 @@ You write idiomatic AR; the adapter swallows the workaround:
   extra columns, and a record load then raises. Select the columns by name for
   a join of two collections. `9d7f4d910` returns the right rows for all of
   these, except that `"t".*` still holds both sides.
+- **A sort by `vector_distance` or `sparse_score` in your own SQL** — NodeDB
+  ignores the direction and `DISTINCT`, without an error. `DESC` on a distance
+  returns the nearest rows, and `ASC` on a sparse score returns the highest
+  scores. `distinct` keeps the duplicates. For a distance, compute the value in a
+  subquery and sort outside it:
+
+  ```ruby
+  scored = Item.select("id, topic, vector_distance(emb, ARRAY[0.0, 0.0]) AS d")
+  Item.from(scored, :items).order("d DESC").limit(10)
+  Item.from(scored, :items).distinct.order(:d).pluck(:topic, :d)
+  ```
+
+  NodeDB refuses `sparse_score` in such a subquery. Load the ranked rows with a
+  limit that covers them, and sort them or remove the duplicates in Ruby.
+  Without a limit, NodeDB returns at most 10 rows for a sort by `sparse_score`.
+- **A join with a subquery or a CTE** — `select("*")` names the columns
+  `c.id` and `orders.id`, so the record has a nil id. A query around such a
+  join, such as `Order.from(Order.joins("JOIN (SELECT ...) c ON ..."), :orders)`,
+  returns nil from `pluck`. Select the columns by name in the query that holds
+  the join: `select("orders.id AS id, orders.customer_id AS customer_id")`.
 - **Native connections run without prepared statements** — the native
   shim has no `prepare`.
 - **`joins(...).update_all` raises** — on AR 8.1 it emits
