@@ -58,16 +58,17 @@ module NodeDB
     # out ORDER BY or changes LIMIT. The ranking decides which rows match, so
     # that query is about other rows than the relation returns.
     module Ranking # :nodoc:
-      # `count` and `exists?` read the ranked keys, and `count` with DISTINCT
-      # loads the records. Rails drops ORDER BY there, which counts rows that
-      # share no dimension with a sparse query.
+      # Rails drops ORDER BY from `count` and `exists?`, which counts rows that
+      # share no dimension with a sparse query. They read the ranked keys. With
+      # DISTINCT, `count` loads the records.
       def count(column_name = nil)
         return super if block_given?
         if [nil, :all, "*"].include?(column_name)
           return ids.then(&:size) unless distinct_rows?
 
           # The keys say nothing about equal rows, so count the loaded records.
-          size = (loaded? ? self : clone).load.size
+          # `clone` on an association resets its target. `spawn` copies its scope.
+          size = (loaded? ? self : spawn).load.size
           return @async ? ActiveRecord::Promise::Complete.new(size) : size
         end
 

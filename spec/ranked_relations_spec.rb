@@ -91,7 +91,8 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
       end
     end
 
-    # A DELETE that matches no row fails at random on released 0.7.2.
+    # Only for a collection with rows. On released 0.7.2 a DELETE that matches
+    # no row fails at random.
     def reseed
       conn.execute("DELETE FROM #{name}")
       seed
@@ -434,8 +435,10 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
           counts = {
             "count" => -> { relation.call.count },
             "count(:all)" => -> { relation.call.count(:all) },
+            "count(\"*\")" => -> { relation.call.count("*") },
             "size" => -> { relation.call.size },
             "many?" => -> { relation.call.many? },
+            "one?" => -> { relation.call.one? },
             "calculate" => -> { relation.call.calculate(:count, :all) },
             "async_count" => -> { relation.call.async_count.value },
             "DISTINCT in the select list" => -> { search.call(thing.all).reselect("DISTINCT topic").count }
@@ -567,6 +570,17 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
 
         expect(owner.peers.to_a).to include(*built)
         expect(owner.peers.map(&:id)).to contain_exactly("a", "b", nil, nil)
+      end
+
+      it "counts an association and keeps its built records" do
+        thing.has_many :peers, -> { nearest_vector([0.0, 0.0, 0.0], limit: 5).distinct },
+          class_name: "RankedThing", primary_key: :topic, foreign_key: :topic
+        owner = thing.find("a")
+        built = owner.peers.build
+
+        expect([owner.peers.count, owner.peers.many?]).to eq([2, true])
+        expect(owner.association(:peers).target).to eq([built])
+        expect(owner.association(:peers)).not_to be_loaded
       end
     end
 
