@@ -9,7 +9,7 @@ comments). This list tracks the **latest upstream
 only** — resolved issues are pruned (git history and the CHANGELOG
 keep the record).
 
-Last suite run: **2026-12-26** (nodedb 0.7.2, `9d7f4d910`). The full suite
+Last suite run: **2026-12-26** (nodedb 0.7.2, `79440ea82`). The full suite
 passed on it. The entries were not retested one by one on that build. The
 notes below name the older builds of each entry's own retest. Upstream `main` at
 `8fd197474` fixes BUG-097 and BUG-098. `7e636b3ff` fixed BUG-095, so its
@@ -86,7 +86,8 @@ You write idiomatic AR; the adapter swallows the workaround:
   `quantization`, `storage_dtype` and `payload_indexes` are never in
   `schema.rb`, so a load uses the server defaults, such as `cosine`.
 - **The vector engine ignores `metric`, `m` and `ef_construction` when it
-  builds its index** — NodeDB always builds it with cosine, M 16 and EF 200.
+  builds its index, on builds before `79440ea82`, released 0.7.2 included** —
+  these builds always use cosine, M 16 and EF 200.
   With `metric: "l2"`, a search is correct at first and then misses near rows,
   without an error. This starts when NodeDB seals a segment, by default at
   65,536 rows. Create the index yourself, with the same metric, before the
@@ -108,7 +109,8 @@ You write idiomatic AR; the adapter swallows the workaround:
   rows, run `SHOW VECTOR INDEX status ON items.embedding` and compare `metric`,
   `hnsw_m` and `hnsw_ef_construction`. NodeDB cannot change them once the index
   holds vectors: create a new collection with the index and copy the rows.
-  Found on `6dc90172e`.
+  Found on `6dc90172e`. `79440ea82` builds the index with the options that you
+  give.
 - **`schema.rb` can miss the CRDT option** — no catalog reports it, so the
   dumper reads it from the plan of a `DELETE` that it does not run. For a
   collection without a primary key, and for a user who cannot write to the
@@ -185,15 +187,21 @@ You write idiomatic AR; the adapter swallows the workaround:
   run `UNDROP COLLECTION <name>` instead. The collection then exists, and
   `db:migrate` raises `already exists`. Skip the create in that migration
   when `collections.include?("<name>")`.
-- **`add_index(unique: true)` on duplicate values in a migration** — NodeDB
+- **`add_index(unique: true)` on duplicate values in a migration, on builds
+  before `79440ea82`, released 0.7.2 included** — NodeDB
   raises at COMMIT and creates no index, but keeps the rest of the
   migration. Rails records the version, so a second `db:migrate` does
   nothing, and a `db:rollback` of that version raises because the index does
   not exist. After this error, remove the duplicates and add the index in a
-  new migration. To prevent it, add a unique index to a table with rows in a
+  new migration. Released 0.7.2 is different: it still lists the index, but the
+  index checks no write. Remove it before you add it again.
+  To prevent the error, add a unique index to a table with rows in a
   migration of its own, and call `disable_ddl_transaction!` in it. The error
   then leaves the version unrecorded, and `db:migrate` can run again.
   Other statements before `add_index` in that migration stay applied.
+  On `79440ea82`, `add_index` itself raises. Without `disable_ddl_transaction!`
+  the whole migration rolls back, and `db:migrate` can run again after you
+  remove the duplicates.
 - **Index reflection inside a transaction** — `SHOW INDEXES` sees uncommitted
   DDL, `pg_constraint` and `pg_class` do not. This includes a migration.
   Until COMMIT, a new unique index reports `unique: false`. A unique name

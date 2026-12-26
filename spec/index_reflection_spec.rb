@@ -357,15 +357,20 @@ RSpec.describe "Index reflection", :integration do
         expect { conn.execute("INSERT INTO #{table} (id, a) VALUES ('3', 'x')") }.to raise_error(ActiveRecord::RecordNotUnique)
       end
 
-      # Needs a server newer than 0.7.2: a failed unique index does not stay listed.
-      it "R5 records the version of a migration whose unique index fails at COMMIT", :needs_unreleased_server do
+      # Needs NodeDB 79440ea82 or newer: older builds raise at COMMIT and keep the version.
+      it "R5 can run a migration again after its unique index fails", :needs_unreleased_server do
         insert_duplicates
         version = 20261224000001
 
         with_unique_index_migration(version) do |context|
           expect { context.migrate }.to raise_error(StandardError) { |e| expect(e.cause).to be_a(ActiveRecord::RecordNotUnique) }
-          expect(context.get_all_versions).to include(version)
+          expect(context.get_all_versions).not_to include(version)
           expect(names(table)).to eq([])
+
+          conn.execute("DELETE FROM #{table} WHERE id = '2'")
+          context.migrate
+          expect(context.get_all_versions).to include(version)
+          expect(reflected(table)).to eq([["u_#{suffix}", ["a"], true]])
         end
       end
 

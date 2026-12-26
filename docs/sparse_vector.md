@@ -42,8 +42,9 @@ finite number in the 32-bit float range. Anything else raises `ArgumentError`
 at assignment, and so does a duplicate dimension. An in-place change of the
 Hash is saved.
 
-NodeDB accepts any text in the column. It leaves a row whose text it cannot
-parse out of the index, without an error. A model without
+`79440ea82` raises for text that is not a sparse vector. Builds before it,
+released 0.7.2 included, accept any text in the column. They leave a row whose
+text they cannot parse out of the index, without an error. A model without
 `sparse_vector_column` writes a Hash as such text. The attribute reads it as
 `nil`. Find these rows with `Doc.where.not(terms: nil).reject(&:terms)`, and
 write them again.
@@ -83,9 +84,9 @@ lock, a CTE, or `includes` with references raises `ArgumentError`.
 - **`update_all`, `delete_all` and `destroy_all`** write only to the rows of the
   relation.
 - **`order`** after the search sorts ties only.
-- **`offset`, `reorder`, `find_each` and `in_batches`** raise `ArgumentError`.
-  NodeDB ranks only `limit:` rows, so a later page is short. Use a larger
-  `limit:`.
+- **`offset`, `reorder`, `find_each` and `in_batches`** raise `ArgumentError`
+  on every build. On builds before `79440ea82`, released 0.7.2 included, NodeDB
+  ranks only `limit:` rows, so a later page is short. Use a larger `limit:`.
 - **`unscope(:order)`, `except(:order)`, `only(:where, :limit)` and a merge into
   an ordered or offset relation** raise `ArgumentError` when the relation runs.
 - **`sum`, `average`, `minimum` and `maximum`** raise `ArgumentError`, because
@@ -130,5 +131,6 @@ FROM "docs" WHERE "docs"."topic" = 'db'
 ORDER BY sparse_score("terms", '{3: 1.0}') DESC LIMIT 10
 ```
 
-In your own SQL, write the column without its table. With
-`sparse_score("docs"."terms", ...)` NodeDB returns no rows and no error.
+In your own SQL, write the column without its table. On builds before
+`79440ea82`, released 0.7.2 included, `sparse_score("docs"."terms", ...)`
+returns no rows and no error.

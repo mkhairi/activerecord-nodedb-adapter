@@ -10,6 +10,12 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Documentation
+
+- The notes on a failed unique index in a migration, the vector engine options,
+  `sparse_score` and sparse vector text name the builds that they apply to:
+  before `79440ea82`, released 0.7.2 included.
+
 ## [0.1.0.alpha.35] — 2026-12-26
 
 Tracks NodeDB upstream 0.7.2 at `9d7f4d910`. Requires NodeDB upstream
