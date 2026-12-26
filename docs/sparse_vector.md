@@ -96,10 +96,10 @@ lock, a CTE, or `includes` with references raises `ArgumentError`.
 - **`group`** raises `ArgumentError`.
 - **`distinct.pluck`, `distinct.pick`, `distinct.count(:column)` and
   `count("DISTINCT column")`** raise `ArgumentError`. Use `hits.pluck(...).uniq`.
-- **`distinct`** after `nearest_vector` or `nearest_sparse` keeps the records. A
-  select list without the primary key, as in `hits.reselect(:topic).distinct`,
-  raises `ArgumentError` when the relation loads, because NodeDB returns
-  duplicates. Use `hits.map(&:topic).uniq`.
+- **`distinct`** after `nearest_vector` or `nearest_sparse` keeps the records. When
+  the select list leaves out the primary key, as in
+  `hits.reselect(:topic).distinct`, NodeDB returns duplicates. The load then
+  raises `ArgumentError`. Use `hits.map(&:topic).uniq`.
 - **`reverse_order`** raises `ActiveRecord::IrreversibleOrderError`.
 - **`or`** joins two searches that differ only in their conditions. With a plain
   relation it raises `ArgumentError`.

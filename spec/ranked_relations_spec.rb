@@ -392,7 +392,7 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
           "nearest_sparse" => ->(scope) { scope.nearest_sparse(:terms, {1 => 1.0}, limit: 5) }
         }
       end
-      let(:refusal) { /load distinct records without the primary key/ }
+      let(:refusal) { /cannot load these distinct records/ }
 
       # "a" and "b" differ in the id only.
       before do
@@ -410,7 +410,7 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
 
       after { conn.drop_collection(things_name, if_exists: true) }
 
-      it "raises without the primary key, on each call" do
+      it "raises for duplicate rows, on each call" do
         near.each do |label, search|
           relation = search.call(thing.all).reselect(:topic).distinct
 
@@ -461,13 +461,59 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
         expect(joined.reselect(:topic).distinct.map { |hit| [hit.id, hit.topic] }).to eq([[nil, "x"], [nil, "y"]])
       end
 
-      it "needs each column of a composite primary key" do
+      it "raises for DISTINCT in the select list" do
+        relation = thing.nearest_vector([0.0, 0.0, 0.0], limit: 5).reselect("DISTINCT topic")
+
+        expect { relation.to_a }.to raise_error(ArgumentError, refusal)
+      end
+
+      # A NULL in a key column does not make two rows equal.
+      it "keeps the rows of a composite primary key, and needs it in the select list" do
+        conn.execute("INSERT INTO #{things_name} (id, embedding, terms) VALUES ('d', ARRAY[3.0, 0.0, 0.0], '{1: 0.5}')")
         composite = Class.new(thing) { self.primary_key = ["topic", "id"] }
 
         near.each do |label, search|
-          expect(search.call(composite.all).distinct.to_a.size).to eq(3), label
+          expect(search.call(composite.all).distinct.to_a.size).to eq(4), label
           expect { search.call(composite.all).reselect(:topic).distinct.to_a }.to raise_error(ArgumentError, refusal), label
         end
+      end
+
+      it "keeps a distinct that NodeDB applies, after a subquery" do
+        others = "#{things_name}_o"
+        conn.create_collection(others, engine: :document_strict, id: false) do |t|
+          t.text :id, primary_key: true
+          t.text :topic
+        end
+        conn.execute("INSERT INTO #{others} (id, topic) VALUES ('1', 'x'), ('2', 'y')")
+        other = Class.new(ActiveRecord::Base) do
+          self.table_name = others
+          self.primary_key = "id"
+          def self.name = "RankedOther"
+        end
+        relation = thing.where(topic: other.select(:topic)).nearest_vector([0.0, 0.0, 0.0], limit: 5)
+
+        expect(relation.reselect(:topic).distinct.map(&:topic)).to eq(%w[x y])
+      ensure
+        conn.drop_collection(others, if_exists: true)
+      end
+
+      it "returns the values when no two rows are equal" do
+        near.each do |label, search|
+          relation = search.call(thing.where(id: %w[a c])).reselect(:topic).distinct
+
+          expect(relation.map(&:topic)).to match_array(%w[x y]), label
+        end
+      end
+
+      it "loads an association with a built record" do
+        thing.has_many :peers, -> { nearest_vector([0.0, 0.0, 0.0], limit: 5).distinct },
+          class_name: "RankedThing", primary_key: :topic, foreign_key: :topic
+        owner = thing.find("a")
+        built = owner.peers.build
+        owner.peers.load
+
+        expect(owner.peers.to_a).to include(built)
+        expect(owner.peers.map(&:id)).to contain_exactly("a", "b", nil)
       end
     end
 
