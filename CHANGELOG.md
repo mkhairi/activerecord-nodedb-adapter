@@ -10,6 +10,11 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+## [0.1.0.alpha.36] — 2026-12-26
+
+Tracks NodeDB upstream 0.7.2 at `79440ea82`. Requires NodeDB upstream
+`main` at `6dc90172e` or newer and `nodedb-ruby >= 0.1.0.alpha.23`.
+
 ### Changed
 
 - **Breaking**: `distinct` on `nearest_vector` or `nearest_sparse` raises
