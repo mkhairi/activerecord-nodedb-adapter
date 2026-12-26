@@ -32,8 +32,14 @@ jobs:
       - run: bundle exec rspec
 
   live:
+    name: live (Rails ${{ matrix.rails }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # "8.1.0" is the oldest version that the gemspec allows.
+        rails: ["latest", "8.1.0"]
     permissions:
       contents: read
     env:
@@ -54,6 +60,9 @@ jobs:
       # tag when the nodedb-ruby dependency floor moves.
       - name: Check out nodedb-ruby alongside
         run: git clone --depth 1 --branch v0.1.0.alpha.23 https://github.com/mkhairi/nodedb-ruby ../nodedb-ruby
+      - name: Pin Rails
+        if: matrix.rails != 'latest'
+        run: echo 'gem "activerecord", "${{ matrix.rails }}"' >> Gemfile
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: "4.0"
