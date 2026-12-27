@@ -265,7 +265,7 @@ You write idiomatic AR; the adapter swallows the workaround:
   a join of two collections. `9d7f4d910` returns the right rows for all of
   these, except that `"t".*` holds both sides on builds before `65122e5b6`.
 - **A sort by `vector_distance` or `sparse_score` in your own SQL** — on
-  `65122e5b6` the direction applies, and `distinct` raises
+  `65122e5b6` the direction applies, and `distinct` on one collection raises
   `ActiveRecord::StatementInvalid`. Builds before it, released 0.7.2 included,
   ignore the direction and `DISTINCT`, without an error. Measured on
   `document_strict` collections, on `65122e5b6`, `79440ea82` and released 0.7.2.
