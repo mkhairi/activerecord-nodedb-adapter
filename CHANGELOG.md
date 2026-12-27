@@ -15,6 +15,24 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 - `show_tenants` without a name lists every tenant, as does
   `show_tenants(:all)`. A nil or blank name still raises `ArgumentError`.
 
+### Changed
+
+- **Breaking**: on NodeDB `65122e5b6` and newer, `distinct` on `nearest_vector` or
+  `nearest_sparse` of one collection raises `ActiveRecord::StatementInvalid`, also
+  with the primary key selected. NodeDB refuses the statement. Use `hits.uniq` or
+  `hits.map(&:topic).uniq`.
+
+### Fixed
+
+- `ActiveRecord::NoDatabaseError` holds the connection pool on NodeDB `65122e5b6`
+  and newer, which refuse a login to a missing database over pgwire.
+
+### Documentation
+
+- The notes on self-joins, ranked sorts, `distinct`, `select("*")` on a join,
+  unknown `engine_options:` keys and `db:purge` name the builds that they apply
+  to: before `65122e5b6`, released 0.7.2 included.
+
 ## [0.1.0.alpha.36] — 2026-12-26
 
 Tracks NodeDB upstream 0.7.2 at `79440ea82`. Requires NodeDB upstream

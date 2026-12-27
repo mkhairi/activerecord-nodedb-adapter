@@ -9,7 +9,7 @@ comments). This list tracks the **latest upstream
 only** — resolved issues are pruned (git history and the CHANGELOG
 keep the record).
 
-Last suite run: **2026-12-26** (nodedb 0.7.2, `79440ea82`). The full suite
+Last suite run: **2026-12-27** (nodedb 0.7.2, `65122e5b6`). The full suite
 passed on it. The entries were not retested one by one on that build. The
 notes below name the older builds of each entry's own retest. Upstream `main` at
 `8fd197474` fixes BUG-097 and BUG-098. `7e636b3ff` fixed BUG-095, so its
@@ -160,9 +160,10 @@ You write idiomatic AR; the adapter swallows the workaround:
   to them and does not create them. Creating one again raises "already
   exists". A sequence keeps its value. The sequence of a `serial` column goes
   with its collection.
-- **`db:purge` keeps a procedure whose name contains a space** — NodeDB
-  cannot drop it. The same holds for an alert whose name contains a double
-  quote or a control character. The purge prints a warning and goes on.
+- **`db:purge` keeps an alert whose name contains a double quote or a control
+  character** — NodeDB cannot drop it. On builds before `65122e5b6`, released
+  0.7.2 included, the same holds for a procedure whose name contains a space.
+  The purge prints a warning and goes on.
 - **`WHERE` predicates and `COLLATE NOCASE` are lost** — NodeDB reports
   neither. A partial unique index reloads as a full one, so a reload can
   reject rows.
@@ -235,10 +236,12 @@ You write idiomatic AR; the adapter swallows the workaround:
   DISTINCT over a spatial filter. Use `.pluck(:id).size`. After a filter,
   `ids`, `pluck` and `count` also raise on `order_by_distance`.
   [spatial.md](spatial.md#limits) lists the other limits.
-- **A join of a collection to itself** — NodeDB returns the columns of both
-  sides for `"t".*`, on every build, unless the collection is schemaless. The
-  adapter raises `ArgumentError` when a record load has the whole column list
-  twice, or one column name twice with different values. For
+- **A join of a collection to itself** — on builds before `65122e5b6`, released
+  0.7.2 included, NodeDB returns the columns of both sides for `"t".*`, unless
+  the collection is schemaless. `65122e5b6` returns the columns of `"t"` only.
+  The adapter raises `ArgumentError` when a record load has the whole column list
+  twice, or one column name twice with different values. `SELECT a.*, b.*` and
+  `select("*")` raise on every build. On the older builds, for
   `Node.joins(:parent)`, select the columns by name, use `preload` or
   `eager_load`, or set `self.enumerate_columns_in_select_statements = true` on
   the model. Do not set it on a model of a schemaless collection: it leaves
@@ -259,13 +262,16 @@ You write idiomatic AR; the adapter swallows the workaround:
   A join with `distinct` or with an added computed column returns NULL in the
   extra columns, and a record load then raises. Select the columns by name for
   a join of two collections. `9d7f4d910` returns the right rows for all of
-  these, except that `"t".*` still holds both sides.
-- **A sort by `vector_distance` or `sparse_score` in your own SQL** — NodeDB
-  ignores the direction and `DISTINCT`, without an error. Measured on
-  `document_strict` collections, on `79440ea82` and released 0.7.2. `DESC` on a
-  distance returns the nearest rows, and `ASC` on a sparse score returns the
-  highest scores. `distinct` keeps the duplicates. For a distance, compute the
-  value in a subquery and sort outside it:
+  these, except that `"t".*` holds both sides on builds before `65122e5b6`.
+- **A sort by `vector_distance` or `sparse_score` in your own SQL** — on
+  `65122e5b6` the direction applies, and `distinct` raises
+  `ActiveRecord::StatementInvalid`. Builds before it, released 0.7.2 included,
+  ignore the direction and `DISTINCT`, without an error. Measured on
+  `document_strict` collections, on `79440ea82` and released 0.7.2. On those
+  builds, `DESC` on a distance returns the nearest rows, `ASC` on a sparse score
+  returns the highest scores, and `distinct` keeps the duplicates. A subquery
+  gives the right order and distinct rows on every build. For a distance,
+  compute the value in the subquery and sort outside it:
 
   ```ruby
   scored = Item.select("id, topic, vector_distance(emb, ARRAY[0.0, 0.0]) AS d")
@@ -276,12 +282,15 @@ You write idiomatic AR; the adapter swallows the workaround:
   For a sparse score, sort the subquery by `sparse_score(...) DESC` and give it
   a limit that covers the rows, then sort outside it. NodeDB refuses
   `sparse_score` in a subquery that has no sort. Without the limit, the subquery
-  holds at most 10 rows, without an error.
+  holds at most 10 rows on builds before `65122e5b6`, released 0.7.2 included,
+  without an error.
 - **`select("*")` on a join with a subquery or a CTE** names the columns `c.id`
-  and `orders.id`, so the record has a nil id. A query around a join with a
-  subquery, such as
-  `Order.from(Order.joins("JOIN (SELECT ...) c ON ..."), :orders)`, returns nil
-  from `pluck`. Select the columns by name in the query that holds the join:
+  and `orders.id`, so the record has a nil id. For a join with a subquery,
+  `65122e5b6` names both columns `id`, and the record load raises
+  `ArgumentError` when they differ. A query around a join with a subquery, such
+  as `Order.from(Order.joins("JOIN (SELECT ...) c ON ..."), :orders)`, returns
+  nil from `pluck` on builds before `65122e5b6`, released 0.7.2 included. Select
+  the columns by name in the query that holds the join:
   `select("orders.id AS id, orders.customer_id AS customer_id")`. A record load
   without `select("*")` returns the right values.
 - **Native connections run without prepared statements** — the native

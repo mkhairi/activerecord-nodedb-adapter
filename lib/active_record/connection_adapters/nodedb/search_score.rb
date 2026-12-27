@@ -88,7 +88,8 @@ module NodeDB
           "outside the ranking. Use pluck and compute it in Ruby"
       end
 
-      # NodeDB ignores DISTINCT here, so the values keep their duplicates.
+      # Builds before `65122e5b6`, released 0.7.2 included, ignore DISTINCT here,
+      # so the values keep their duplicates.
       def pluck(*column_names)
         if distinct_value
           raise ArgumentError, "a ranked search cannot pluck distinct values, because NodeDB returns duplicates. " \
@@ -147,9 +148,10 @@ module NodeDB
         distinct_value || select_values.grep(String).any? { |value| value.match?(/\A\s*DISTINCT\b/i) }
       end
 
-      # NodeDB ignores DISTINCT in a ranked search of one collection. Rows are
-      # equal only when the select list leaves out the primary key. DISTINCT
-      # allows no equal rows, so equal rows mean a wrong result.
+      # Builds before `65122e5b6`, released 0.7.2 included, ignore DISTINCT in a
+      # ranked search of one collection. Newer builds raise. Rows are equal only
+      # when the select list leaves out the primary key. DISTINCT allows no equal
+      # rows, so equal rows mean a wrong result.
       def exec_queries(&block)
         super.tap do |loaded|
           next unless distinct_rows?

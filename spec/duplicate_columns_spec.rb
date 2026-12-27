@@ -2,8 +2,9 @@ require "spec_helper"
 require "securerandom"
 require_relative "support/ranked_search"
 
-# NodeDB returns the columns of both sides for `"t".*` when a collection joins
-# itself, so Rails gives a record the id of the other row.
+# A result with the columns of two rows gives a record the id of the other row.
+# Builds before `65122e5b6`, released 0.7.2 included, return both sides for
+# `"t".*` too when a collection joins itself.
 RSpec.describe NodeDB::DuplicateColumns do
   shared_examples "a join of a collection to itself" do
     let(:conn) { ActiveRecord::Base.connection }
@@ -29,20 +30,39 @@ RSpec.describe NodeDB::DuplicateColumns do
 
     # Older builds can return the other row on both sides, so equal values raise
     # too.
-    it "raises for a record load, and changes no row" do
-      raw = "INNER JOIN #{name} p ON p.id = #{name}.parent_id"
+    it "raises for a load of both sides, and changes no row" do
+      both = node.joins(:parent).select("*")
       {
-        "joins" => -> { node.joins(:parent).to_a },
-        "left_joins" => -> { node.left_joins(:parent).to_a },
-        "String join" => -> { node.joins(raw).to_a },
         "find_by_sql" => -> { node.find_by_sql("SELECT a.*, b.* FROM #{name} a JOIN #{name} b ON b.id = a.parent_id") },
-        "first" => -> { node.joins(:parent).first.update!(title: "x") },
-        "find_each" => -> { node.joins(:parent).find_each { |record| record.update!(title: "x") } },
-        "destroy_all" => -> { node.joins(:parent).destroy_all }
+        "select" => -> { both.to_a },
+        "first" => -> { both.first.update!(title: "x") },
+        "find_each" => -> { both.find_each { |record| record.update!(title: "x") } },
+        "destroy_all" => -> { both.destroy_all }
       }.each do |label, load|
         expect { load.call }.to raise_error(ArgumentError, /DupNode has the column "id" twice/), label
       end
       expect(stored).to eq(seed)
+    end
+
+    it "loads the rows of the child", :needs_unreleased_server do
+      rows = ->(relation) { relation.map { |r| [r.id, r.parent_id, r.title] } }
+
+      expect(rows.call(node.joins(:parent))).to match_array(seed.drop(1))
+      expect(rows.call(node.joins("INNER JOIN #{name} p ON p.id = #{name}.parent_id"))).to match_array(seed.drop(1))
+      expect(rows.call(node.left_joins(:parent))).to match_array(seed)
+      expect(node.joins(:parent).select("#{name}.*, upper(#{name}.title) AS up").map { |r| [r.id, r["up"]] })
+        .to match_array([%w[b TB], %w[c TC], %w[d TD]])
+      node.create!(id: "s", parent_id: "s", title: "ts")
+      expect(rows.call(node.joins(:parent).where(id: "s"))).to eq([%w[s s ts]])
+    end
+
+    it "writes to the child only", :needs_unreleased_server do
+      node.joins(:parent).first.update!(title: "x")
+      expect(stored).to eq([["a", nil, "ta"], %w[b a x], %w[c a tc], %w[d b td]])
+      node.joins(:parent).find_each { |record| record.update!(title: "y") }
+      expect(stored).to eq([["a", nil, "ta"], %w[b a y], %w[c a y], %w[d b y]])
+      node.joins(:parent).destroy_all
+      expect(stored).to eq([["a", nil, "ta"]])
     end
 
     it "preload gives each child and its parent" do
@@ -59,11 +79,10 @@ RSpec.describe NodeDB::DuplicateColumns do
       expect(listed.joins(:parent).map { |r| [r.id, r.parent_id] }).to match_array(children)
     end
 
-    it "raises for a row that is its own parent" do
+    it "preload gives a row that is its own parent" do
       conn.execute("DELETE FROM #{name}")
       node.create!(id: "s", parent_id: "s", title: "ts")
 
-      expect { node.joins(:parent).to_a }.to raise_error(ArgumentError, /twice/)
       expect(node.preload(:parent).map { |r| [r.id, r.parent.id] }).to eq([%w[s s]])
     end
 

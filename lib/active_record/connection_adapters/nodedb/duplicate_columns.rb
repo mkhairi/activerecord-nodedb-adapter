@@ -1,7 +1,9 @@
 module NodeDB
-  # NodeDB returns the columns of both sides for `"t".*` in a join of a
-  # collection to itself. Rails keeps the last value of a name, so a record
-  # gets the id of the other row, and a write goes to that row.
+  # A result can hold the columns of two rows, as for `SELECT a.*, b.*`. Rails
+  # keeps the last value of a name, so a record gets the id of the other row,
+  # and a write goes to that row. Builds before `65122e5b6`, released 0.7.2
+  # included, also return both sides for `"t".*` in a join of a collection to
+  # itself.
   module DuplicateColumns # :nodoc:
     def _load_from_sql(result_set, &block)
       DuplicateColumns.check!(result_set, self) if adapter_class <= ActiveRecord::ConnectionAdapters::NodedbAdapter

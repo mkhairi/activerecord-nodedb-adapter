@@ -46,7 +46,7 @@ handling and SQL building.
 | Test suite        | 1222 examples against live NodeDB on `79440ea82` |
 | Rails versions    | 8.1, checked on 8.1.4.1 |
 | Ruby versions     | 4.0+ (developed on 4.0.1) |
-| NodeDB versions   | **0.7.2**, `main` at `6dc90172e` or newer (suite last run 2026-12-26 on `79440ea82`) |
+| NodeDB versions   | **0.7.2**, `main` at `6dc90172e` or newer (suite last run 2026-12-27 on `65122e5b6`) |
 | Sample app        | [mkhairi/nodedb-on-rails](https://github.com/mkhairi/nodedb-on-rails) (Rails 8.1, full CRUD demo across every NodeDB engine + ops dashboard + personalized PageRank + bitemporal AuditLog) |
 
 ## Installation
@@ -473,9 +473,11 @@ create_vector_index :idx_items_emb,
 
 See [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md#requires-user-awareness).
 
-NodeDB ignores a key that it does not know and raises no error, so check the
-spelling. On a timeseries collection it ignores `retention:` and
-`compression:` too. To expire rows, run `CREATE RETENTION POLICY`.
+NodeDB raises for a key that it does not know, and the error lists the allowed
+keys. On a timeseries collection it raises for `retention:` and `compression:`
+too. Builds before `65122e5b6`, released 0.7.2 included, ignore these keys and
+raise no error, so check the spelling there. To expire rows, run `CREATE
+RETENTION POLICY`.
 
 `create_collection` takes `engine:`, `engine_options:`, `bitemporal:` and
 `if_not_exists:`, and `id: false`, which does nothing. Any other option raises
@@ -707,7 +709,7 @@ Moved to [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md) — NodeDB-side
 quirks grouped by user impact (adapter-compensated, requires awareness).
 Per-bug reproductions and workaround history
 live in the [issue tracker](https://github.com/mkhairi/activerecord-nodedb-adapter/issues?q=%22%5Bupstream%3ANodeDB%5D%22).
-The full suite last passed on 2026-12-26 against upstream `79440ea82`. The
+The full suite last passed on 2026-12-27 against upstream `65122e5b6`. The
 known issues were not retested one by one on that build.
 
 ## License
