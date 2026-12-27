@@ -1,6 +1,7 @@
 require "active_record/connection_adapters/postgresql_adapter"
 require "nodedb"
 require_relative "nodedb/column"
+require_relative "nodedb/arel_visitor"
 require_relative "nodedb/database_statements"
 require_relative "nodedb/schema_statements"
 require_relative "nodedb/schema_creation"
@@ -698,6 +699,8 @@ module ActiveRecord
         query(describe_sql(table_name), "SCHEMA")
           .find { |row| row[0].to_s == "__storage" }&.at(1)&.to_s
       end
+
+      def arel_visitor = Nodedb::ArelVisitor.new(self)
 
       # DESCRIBE echoes the DEFAULT clause as SQL text, without the type cast
       # that PostgreSQL's catalog adds. A literal becomes the column default.

@@ -11,7 +11,8 @@ keep the record).
 
 Last suite run: **2026-12-27** (nodedb 0.7.2, `65122e5b6`). The full suite
 passed on it. Of the entries, only those on self-joins, ranked sorts,
-`select("*")` on a join and `db:purge` were retested on that build. The
+`select("*")` on a join, queries around a join, sorted joins and `db:purge` were
+retested on that build. The
 notes below name the older builds of each entry's own retest. Upstream `main` at
 `8fd197474` fixes BUG-097 and BUG-098. `7e636b3ff` fixed BUG-095, so its
 note is pruned. `cab3268e4` fixed
@@ -61,6 +62,14 @@ You write idiomatic AR; the adapter swallows the workaround:
   metadata collection is keyed on NodeDB's mandatory `id` column);
   `rails db:migrate`, `db:schema:load`, and `db:prepare` work
   normally.
+- **A join with an order** — NodeDB returns NULL in the renamed columns of a
+  join, without an error, when the order names a column that is not selected
+  under its own name. Measured on released 0.7.2, `6dc90172e`, `9d7f4d910`,
+  `79440ea82` and `65122e5b6`. `eager_load` renames every column, so its records
+  had nil attributes and empty associations. The
+  adapter adds a constant last sort key: `ORDER BY "orders"."total" ASC, NULL`.
+  The order of the rows stays the same. Your own SQL needs the key too, in
+  `find_by_sql` and in `from("orders JOIN customers ON ...")`.
 - **GRAPH TRAVERSE / INSERT EDGE quirks** — JSON-array row parsed and
   `IN 'collection'` threaded automatically by the `Graph` concern;
   harmless libpq stderr noise filtered by `Graph.silence_libpq_noise`.
@@ -288,12 +297,17 @@ You write idiomatic AR; the adapter swallows the workaround:
 - **`select("*")` on a join with a subquery or a CTE** names the columns `c.id`
   and `orders.id`, so the record has a nil id. For a join with a subquery,
   `65122e5b6` names both columns `id`, and the record load raises
-  `ArgumentError` when they differ. A query around a join with a subquery, such
-  as `Order.from(Order.joins("JOIN (SELECT ...) c ON ..."), :orders)`, returns
-  nil from `pluck` on builds before `65122e5b6`, released 0.7.2 included. Select
-  the columns by name in the query that holds the join:
-  `select("orders.id AS id, orders.customer_id AS customer_id")`. A record load
-  without `select("*")` returns the right values.
+  `ArgumentError` when they differ. Select the columns by name:
+  `select("orders.id AS id, orders.customer_id AS customer_id")`.
+- **A query around a join**, such as
+  `Order.from(Order.joins(:customer), :orders)`, reads NULL for each column that
+  it names, without an error, when it has a condition, an order or an aggregate.
+  Measured on `65122e5b6`: `pluck` gives nil, `sum` 0, `maximum` nil and
+  `exists?(id: ...)` false, and `group(...).count` has one nil key. A record
+  load is right. So are `count`, `pluck` and `ids` without a condition or an order.
+  On older builds, released 0.7.2 included, a join with a subquery gives nil from
+  a plain `pluck` too. Select the columns by name in the query that holds the
+  join: `Order.from(Order.joins(:customer).select(:id, :total), :orders)`.
 - **Native connections run without prepared statements** — the native
   shim has no `prepare`.
 - **`joins(...).update_all` raises** — on AR 8.1 it emits

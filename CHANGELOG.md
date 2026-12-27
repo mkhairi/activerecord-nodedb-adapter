@@ -28,9 +28,18 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   and newer, which refuse a login to a missing database over pgwire. On these
   builds it is also raised for a config without `database:` and for a missing
   `postgres` database, and `database_exists?` returns false for both.
+- `eager_load` with an order, `eager_load(...).first`, and `includes` with
+  references and an order return the attributes and the associations. Before, the
+  attributes were nil and the associations empty, without an error. A column of a
+  join under an alias, such as `select("customers.name AS customer_name")`, keeps
+  its value with an order too. NodeDB returns NULL there, so the adapter adds the
+  sort key `NULL` to a join with an order.
 
 ### Documentation
 
+- Known issues: a condition, an order or an aggregate on a `from` around a join
+  gives nil on NodeDB `65122e5b6` too. The note named older builds only.
+- `docs/vector.md` tells where a `kv` or `columnar` row without a vector goes.
 - The notes on self-joins, ranked sorts, `distinct`, `select("*")` on a join,
   unknown `engine_options:` keys and `db:purge` name the builds that they apply
   to: before `65122e5b6`, released 0.7.2 included.
