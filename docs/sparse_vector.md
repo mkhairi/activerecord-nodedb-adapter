@@ -79,10 +79,10 @@ lock, a CTE, or `includes` with references raises `ArgumentError`.
 - **`exists?(id)`, `find` and `find_by`** filter before the ranking, as `where`
   does. They can match a row that `limit:` leaves out.
 - **`limit`** after the search replaces `limit:`.
-- **`unscope(:limit)`** with `nearest_sparse` returns at most 10 rows, without an
-  error. Use a larger `limit` there. With `hybrid_search` NodeDB raises. With the
-  other searches it returns every row of the scope that the search matches,
-  ranked.
+- **`unscope(:limit)`** returns every row of the scope that the search matches,
+  ranked. With `hybrid_search` NodeDB raises. With `nearest_sparse`, builds
+  before `65122e5b6`, released 0.7.2 included, return at most 10 rows, without an
+  error. Use a larger `limit` there.
 - **`update_all`, `delete_all` and `destroy_all`** write only to the rows of the
   relation.
 - **`order`** after the search sorts ties only.
@@ -96,11 +96,15 @@ lock, a CTE, or `includes` with references raises `ArgumentError`.
 - **`group`** raises `ArgumentError`.
 - **`distinct.pluck`, `distinct.pick`, `distinct.count(:column)` and
   `count("DISTINCT column")`** raise `ArgumentError`. Use `hits.pluck(...).uniq`.
-- **`distinct`** after `nearest_vector` or `nearest_sparse` keeps the records.
-  When the select list leaves out the primary key, as in
-  `hits.reselect(:topic).distinct`, NodeDB can return equal rows. The load,
-  `count` and `size` then raise `ArgumentError`. `ids` still reads the keys. Use
-  `hits.map(&:topic).uniq`.
+- **`distinct`** after `nearest_vector` or `nearest_sparse` raises
+  `ActiveRecord::StatementInvalid` on `65122e5b6`, from `count`, `ids` and
+  `exists?` too. Use `hits.uniq` or `hits.map(&:topic).uniq`. Builds before it,
+  released 0.7.2 included, keep the records. When the select list leaves out the
+  primary key, as in `hits.reselect(:topic).distinct`, they can return equal
+  rows. The load, `count` and `size` then raise `ArgumentError`, and `ids` still
+  reads the keys. After `nearest_vector` with a join, or with a subquery in
+  `where`, NodeDB applies `distinct` on every build. Measured on
+  `document_strict` collections.
 - **`reverse_order`** raises `ActiveRecord::IrreversibleOrderError`.
 - **`or`** joins two searches that differ only in their conditions. With a plain
   relation it raises `ArgumentError`.

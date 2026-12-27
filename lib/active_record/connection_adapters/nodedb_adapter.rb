@@ -548,9 +548,20 @@ module ActiveRecord
         raise no_database_error if ex.message.include?("selected database does not exist")
 
         raise ConnectionNotEstablished.new(ex.message, connection_pool: @pool)
+      rescue NoDatabaseError
+        raise no_database_error # Rails raises it without a pool.
       rescue ConnectionNotEstablished => ex
+        # Rails names the database only when the config has `database:`, and not
+        # for "postgres".
+        raise no_database_error if ex.cause.is_a?(PG::Error) && MISSING_DATABASE.match?(ex.cause.message)
+
         raise ex.set_pool(@pool)
       end
+
+      # The text is matched up to its end, because the message of a bad login
+      # holds the user name.
+      MISSING_DATABASE = /FATAL: +database '.*' does not exist\s*\z/
+      private_constant :MISSING_DATABASE
 
       SOFT_DELETED_HINT = "This name was dropped, and the server still keeps its rows. " \
         "To get them back, run UNDROP COLLECTION <name>. The collection then exists, so do not create it again. " \
@@ -568,9 +579,10 @@ module ActiveRecord
       )
       private_constant :UNIQUE_VIOLATION_AT_COMMIT
 
-      # Over pgwire the connect succeeds, and the first statement gets the
-      # FATAL error. DROP DATABASE on a missing name has the same SQLSTATE
-      # with severity ERROR. There the connected database exists.
+      # On builds before `65122e5b6`, released 0.7.2 included, a pgwire connect
+      # to a missing database succeeds, and the first statement gets the FATAL
+      # error. DROP DATABASE on a missing name has the same SQLSTATE with
+      # severity ERROR. There the connected database exists.
       def translate_exception(exception, message:, sql:, binds:)
         message = "#{message.chomp}\n#{SOFT_DELETED_HINT}" if message.include?("over soft-deleted collection")
         if unique_violation_at_commit?(exception)

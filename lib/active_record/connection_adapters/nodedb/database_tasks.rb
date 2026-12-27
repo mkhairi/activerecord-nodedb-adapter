@@ -138,8 +138,7 @@ module ActiveRecord
               connection.execute_nodedb("DROP #{object} #{connection.quote_column_name(name)}")
             rescue ActiveRecord::StatementInvalid => e
               if e.message.include?("invalid identifier")
-                reason = name.include?(" ") ? "a name that contains a space" : "this name"
-                warn "db:purge leaves #{object.downcase} #{name}: NodeDB cannot drop #{reason}"
+                warn "db:purge leaves #{object.downcase} #{name}: NodeDB cannot drop this name"
               else
                 # Only an admin, or the owner of an aggregate, can drop these.
                 raise unless e.message.include?("permission denied")

@@ -101,6 +101,27 @@ RSpec.describe "NodeDB connection config (no daemon)" do
     expect { adapter.send(:connect) }.to raise_error(ActiveRecord::NoDatabaseError, /the default database of the login/)
   end
 
+  # Without `database:`, libpq sends the user name as the database.
+  it "raises NoDatabaseError with the pool when a pgwire login names a missing database" do
+    [["default", "default"], [nil, "u"], ["postgres", "postgres"]].each do |database, missing|
+      allow(PG).to receive(:connect).and_raise(PG::ConnectionBad, "FATAL:  database '#{missing}' does not exist\n")
+      adapter = adapter_class.new(base.merge(database: database).compact)
+
+      expect { adapter.send(:connect) }.to raise_error(ActiveRecord::NoDatabaseError) { |error|
+        expect(error.connection_pool).to be(adapter.pool)
+      }
+    end
+  end
+
+  it "keeps the error of a bad login whose user name holds the text of a missing database" do
+    user = "FATAL:  database 'x' does not exist"
+    allow(PG).to receive(:connect)
+      .and_raise(PG::ConnectionBad, "FATAL:  Password authentication failed for user \"#{user}\"\n")
+    adapter = adapter_class.new(base.merge(username: user))
+
+    expect { adapter.send(:connect) }.to raise_error(ActiveRecord::DatabaseConnectionError)
+  end
+
   it "raises ConnectionNotEstablished when a native server never answers" do
     server = TCPServer.new("127.0.0.1", 0)
     adapter = adapter_class.new(base.merge(transport: "native", port: server.addr[1], connect_timeout: 0.3))

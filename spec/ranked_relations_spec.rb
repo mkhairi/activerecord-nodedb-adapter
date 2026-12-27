@@ -371,8 +371,7 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
       end
     end
 
-    it "distinct keeps the records of nearest_vector, and NodeDB refuses it for fts_search" do
-      expect(doc.nearest_vector(query, limit: 3).distinct.map(&:id)).to eq(%w[a b c])
+    it "NodeDB refuses distinct for fts_search" do
       expect { doc.fts_search("solar").distinct.to_a }.to raise_error(ActiveRecord::StatementInvalid, /DISTINCT/)
     end
 
@@ -398,7 +397,13 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
           "nearest_sparse" => ->(scope) { scope.nearest_sparse(:terms, {1 => 1.0}, limit: 5) }
         }
       end
-      let(:refusal) { /cannot load these distinct records/ }
+      # The adapter raises for the equal rows of builds before `65122e5b6`,
+      # released 0.7.2 included. Newer builds refuse the statement.
+      let(:refusal) { /cannot load these distinct records|DISTINCT with \w+\(\) is not supported/ }
+      # NodeDB applies DISTINCT on every build when a condition holds a subquery.
+      let(:filtered) { ->(scope) { near["nearest_vector"].call(scope.where(id: thing.select(:id))) } }
+      # Three keys have two topics.
+      let(:topics) { -> { filtered.call(thing.all).reselect(:topic).distinct } }
 
       # "a" and "b" differ in the id only.
       before do
@@ -421,11 +426,11 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
           relation = search.call(thing.all).reselect(:topic).distinct
 
           [:to_a, :load, :first, :to_a].each do |call|
-            expect { relation.public_send(call) }.to raise_error(ArgumentError, refusal), "#{label} #{call}"
+            expect { relation.public_send(call) }.to raise_error(refusal), "#{label} #{call}"
           end
           expect(relation).not_to be_loaded
-          expect { search.call(thing.all).reselect(:topic).distinct.load_async.to_a }.to raise_error(ArgumentError, refusal)
-          expect { search.call(thing.select(:topic)).distinct.to_a }.to raise_error(ArgumentError, refusal), label
+          expect { search.call(thing.all).reselect(:topic).distinct.load_async.to_a }.to raise_error(refusal)
+          expect { search.call(thing.select(:topic)).distinct.to_a }.to raise_error(refusal), label
         end
       end
 
@@ -445,57 +450,68 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
           }
 
           counts.each do |call, count|
-            expect { count.call }.to raise_error(ArgumentError, refusal), "#{label} #{call}"
+            expect { count.call }.to raise_error(refusal), "#{label} #{call}"
           end
         end
       end
 
       it "counts the records it loads" do
-        near.each do |label, search|
-          all = -> { search.call(thing.all).distinct }
-          topics = -> { search.call(thing.where(id: %w[a c])).reselect(:topic).distinct }
-
-          expect([all.call.to_a.size, all.call.count, all.call.size, all.call.async_count.value]).to eq([3, 3, 3, 3]), label
-          expect([topics.call.to_a.size, topics.call.count, topics.call.size]).to eq([2, 2, 2]), label
-        end
+        expect([topics.call.to_a.size, topics.call.count, topics.call.size, topics.call.async_count.value]).to eq([2, 2, 2, 2])
       end
 
       it "count does not load the relation, and sends no query once it is loaded" do
-        near.each do |label, search|
-          relation = search.call(thing.all).distinct
+        relation = topics.call
 
-          expect(relation.count).to eq(3), label
-          expect(relation).not_to be_loaded
-          relation.load
-          expect(sql_of { expect([relation.count, relation.size]).to eq([3, 3]) }).to be_empty, label
-        end
+        expect(relation.count).to eq(2)
+        expect(relation).not_to be_loaded
+        relation.load
+        expect(sql_of { expect([relation.count, relation.size]).to eq([2, 2]) }).to be_empty
       end
 
       # The model gets its own pool, which an async executor must exist for.
-      it "raises on each call after an asynchronous load_async" do
+      def with_async_queries
         executor = ActiveRecord.async_query_executor
         ActiveRecord.async_query_executor = :global_thread_pool
         thing.establish_connection(ActiveRecord::Base.connection_db_config.configuration_hash)
         ActiveRecord::Base.asynchronous_queries_tracker.start_session
-        begin
+        yield
+      ensure
+        ActiveRecord::Base.asynchronous_queries_tracker.finalize_session(true)
+        thing.remove_connection
+        ActiveRecord.async_query_executor = executor
+      end
+
+      it "raises after an asynchronous load_async" do
+        with_async_queries do
           near.each do |label, search|
             relation = search.call(thing.all).reselect(:topic).distinct.load_async
 
             expect(relation).to be_scheduled, label
-            2.times { expect { relation.to_a }.to raise_error(ArgumentError, refusal), label }
-            expect(relation).not_to be_loaded
+            expect { relation.to_a }.to raise_error(refusal), label
           end
-        ensure
-          ActiveRecord::Base.asynchronous_queries_tracker.finalize_session(true)
-          thing.remove_connection
-          ActiveRecord.async_query_executor = executor
         end
       end
 
-      it "keeps the records when the primary key is selected" do
+      # NodeDB returns no equal rows here, so the example repeats them.
+      it "raises for equal rows on each call after an asynchronous load_async" do
+        with_async_queries do
+          relation = topics.call
+          relation.define_singleton_method(:instantiate_records) { |rows, &block| super(rows, &block) * 2 }
+          relation.load_async
+
+          expect(relation).to be_scheduled
+          2.times { expect { relation.to_a }.to raise_error(ArgumentError, /cannot load these distinct records/) }
+          expect(relation).not_to be_loaded
+        end
+      end
+
+      it "is refused by NodeDB, with the primary key selected too", :needs_unreleased_server do
         near.each do |label, search|
-          [search.call(thing.all).distinct, search.call(thing.all).select(:topic).distinct].each do |relation|
-            expect(relation.map(&:id)).to match_array(%w[a b c]), label
+          [search.call(thing.all).distinct, search.call(thing.all).reselect(:topic).distinct].each do |relation|
+            [:to_a, :count, :ids, :exists?].each do |call|
+              expect { relation.public_send(call) }
+                .to raise_error(ActiveRecord::StatementInvalid, /wrap the search in a subquery/), "#{label} #{call}"
+            end
           end
         end
       end
@@ -518,7 +534,7 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
       it "raises for DISTINCT in the select list" do
         relation = thing.nearest_vector([0.0, 0.0, 0.0], limit: 5).reselect("DISTINCT topic")
 
-        expect { relation.to_a }.to raise_error(ArgumentError, refusal)
+        expect { relation.to_a }.to raise_error(refusal)
       end
 
       # A NULL in a key column does not make two rows equal.
@@ -526,9 +542,9 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
         conn.execute("INSERT INTO #{things_name} (id, embedding, terms) VALUES ('d', ARRAY[3.0, 0.0, 0.0], '{1: 0.5}')")
         composite = Class.new(thing) { self.primary_key = ["topic", "id"] }
 
+        expect(filtered.call(composite.all).distinct.to_a.size).to eq(4)
         near.each do |label, search|
-          expect(search.call(composite.all).distinct.to_a.size).to eq(4), label
-          expect { search.call(composite.all).reselect(:topic).distinct.to_a }.to raise_error(ArgumentError, refusal), label
+          expect { search.call(composite.all).reselect(:topic).distinct.to_a }.to raise_error(refusal), label
         end
       end
 
@@ -553,16 +569,9 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
         conn.drop_collection(others, if_exists: true)
       end
 
-      it "returns the values when no two rows are equal" do
-        near.each do |label, search|
-          relation = search.call(thing.where(id: %w[a c])).reselect(:topic).distinct
-
-          expect(relation.map(&:topic)).to match_array(%w[x y]), label
-        end
-      end
-
       it "loads an association with a built record" do
-        thing.has_many :peers, -> { nearest_vector([0.0, 0.0, 0.0], limit: 5).distinct },
+        search = filtered
+        thing.has_many :peers, -> { search.call(self).distinct },
           class_name: "RankedThing", primary_key: :topic, foreign_key: :topic
         owner = thing.find("a")
         built = Array.new(2) { owner.peers.build }
@@ -573,7 +582,8 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
       end
 
       it "counts an association and keeps its built records" do
-        thing.has_many :peers, -> { nearest_vector([0.0, 0.0, 0.0], limit: 5).distinct },
+        search = filtered
+        thing.has_many :peers, -> { search.call(self).distinct },
           class_name: "RankedThing", primary_key: :topic, foreign_key: :topic
         owner = thing.find("a")
         built = owner.peers.build

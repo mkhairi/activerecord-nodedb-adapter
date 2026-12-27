@@ -166,7 +166,7 @@ RSpec.describe "CRDT collections" do
 
       it "is refused on a KV collection" do
         expect { conn.create_kv("#{table}_kv", engine_options: {crdt: true}) }
-          .to raise_error(ActiveRecord::StatementInvalid, /only supported on document collections/)
+          .to raise_error(ActiveRecord::StatementInvalid, /only supported on document collections|unknown WITH option 'crdt'/)
       end
 
       describe "the schema dump" do

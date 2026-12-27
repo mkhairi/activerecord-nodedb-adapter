@@ -303,25 +303,31 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::DatabaseTasks do
         expect(rows.call("mv_lines", "id")).to contain_exactly(%w[a], %w[b])
       end
 
-      it "leaves a procedure and an alert that NodeDB cannot drop by name, and warns" do
+      it "leaves an alert that NodeDB cannot drop by name, and warns" do
         tasks = described_class.new(db_config)
         conn = create_and_connect(db_config)
         [
           "CREATE COLLECTION odd_ts (ts TIMESTAMP TIME_KEY, v FLOAT) WITH (engine='timeseries')",
-          "CREATE PROCEDURE \"Odd Proc\"() AS BEGIN DELETE FROM odd_ts WHERE v = 0; END;",
-          "CREATE ALERT \"Odd\"\"Alert\" ON odd_ts CONDITION avg(v) > 90 WINDOW '5 minutes' SEVERITY 'warning'",
+          "CREATE ALERT \"Odd \"\"Alert\" ON odd_ts CONDITION avg(v) > 90 WINDOW '5 minutes' SEVERITY 'warning'",
           "CREATE TOPIC odd_topic"
         ].each { |sql| conn.execute(sql) }
 
-        expect { tasks.purge }.to output(
-          "db:purge leaves procedure Odd Proc: NodeDB cannot drop a name that contains a space\n" \
-          "db:purge leaves alert Odd\"Alert: NodeDB cannot drop this name\n"
-        ).to_stderr
+        expect { tasks.purge }.to output("db:purge leaves alert Odd \"Alert: NodeDB cannot drop this name\n").to_stderr
 
         conn = ActiveRecord::Base.connection
         expect(conn.collections).to be_empty
-        expect(standalone_objects(conn).reject { |_, names| names.empty? })
-          .to eq("PROCEDURES" => ["Odd Proc"], "ALERTS" => ['Odd"Alert'])
+        expect(standalone_objects(conn).reject { |_, names| names.empty? }).to eq("ALERTS" => ['Odd "Alert'])
+      end
+
+      it "drops a procedure whose name contains a space", :needs_unreleased_server do
+        tasks = described_class.new(db_config)
+        conn = create_and_connect(db_config)
+        conn.execute("CREATE COLLECTION odd_ts (ts TIMESTAMP TIME_KEY, v FLOAT) WITH (engine='timeseries')")
+        conn.execute("CREATE PROCEDURE \"Odd Proc\"() AS BEGIN DELETE FROM odd_ts WHERE v = 0; END;")
+        expect(standalone_objects(conn)["PROCEDURES"]).to eq(["Odd Proc"])
+
+        expect { tasks.purge }.not_to output.to_stderr
+        expect(standalone_objects(ActiveRecord::Base.connection)["PROCEDURES"]).to be_empty
       end
 
       # Rails purges the test database while the development one is connected.
