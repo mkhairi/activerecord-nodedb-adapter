@@ -20,12 +20,14 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 - **Breaking**: on NodeDB `65122e5b6` and newer, `distinct` on `nearest_vector` or
   `nearest_sparse` of one collection raises `ActiveRecord::StatementInvalid`, also
   with the primary key selected. NodeDB refuses the statement. Use `hits.uniq` or
-  `hits.map(&:topic).uniq`.
+  `hits.map(&:topic).uniq`. Measured on `document_strict` collections.
 
 ### Fixed
 
 - `ActiveRecord::NoDatabaseError` holds the connection pool on NodeDB `65122e5b6`
-  and newer, which refuse a login to a missing database over pgwire.
+  and newer, which refuse a login to a missing database over pgwire. On these
+  builds it is also raised for a config without `database:` and for a missing
+  `postgres` database, and `database_exists?` returns false for both.
 
 ### Documentation
 

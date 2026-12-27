@@ -10,7 +10,8 @@ only** — resolved issues are pruned (git history and the CHANGELOG
 keep the record).
 
 Last suite run: **2026-12-27** (nodedb 0.7.2, `65122e5b6`). The full suite
-passed on it. The entries were not retested one by one on that build. The
+passed on it. Of the entries, only those on self-joins, ranked sorts,
+`select("*")` on a join and `db:purge` were retested on that build. The
 notes below name the older builds of each entry's own retest. Upstream `main` at
 `8fd197474` fixes BUG-097 and BUG-098. `7e636b3ff` fixed BUG-095, so its
 note is pruned. `cab3268e4` fixed
@@ -267,11 +268,11 @@ You write idiomatic AR; the adapter swallows the workaround:
   `65122e5b6` the direction applies, and `distinct` raises
   `ActiveRecord::StatementInvalid`. Builds before it, released 0.7.2 included,
   ignore the direction and `DISTINCT`, without an error. Measured on
-  `document_strict` collections, on `79440ea82` and released 0.7.2. On those
-  builds, `DESC` on a distance returns the nearest rows, `ASC` on a sparse score
-  returns the highest scores, and `distinct` keeps the duplicates. A subquery
-  gives the right order and distinct rows on every build. For a distance,
-  compute the value in the subquery and sort outside it:
+  `document_strict` collections, on `65122e5b6`, `79440ea82` and released 0.7.2.
+  On the older builds, `DESC` on a distance returns the nearest rows, `ASC` on a
+  sparse score returns the highest scores, and `distinct` keeps the duplicates.
+  A subquery gives the right order and distinct rows on every build. For a
+  distance, compute the value in the subquery and sort outside it:
 
   ```ruby
   scored = Item.select("id, topic, vector_distance(emb, ARRAY[0.0, 0.0]) AS d")

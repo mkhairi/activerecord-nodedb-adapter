@@ -308,15 +308,15 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::DatabaseTasks do
         conn = create_and_connect(db_config)
         [
           "CREATE COLLECTION odd_ts (ts TIMESTAMP TIME_KEY, v FLOAT) WITH (engine='timeseries')",
-          "CREATE ALERT \"Odd\"\"Alert\" ON odd_ts CONDITION avg(v) > 90 WINDOW '5 minutes' SEVERITY 'warning'",
+          "CREATE ALERT \"Odd \"\"Alert\" ON odd_ts CONDITION avg(v) > 90 WINDOW '5 minutes' SEVERITY 'warning'",
           "CREATE TOPIC odd_topic"
         ].each { |sql| conn.execute(sql) }
 
-        expect { tasks.purge }.to output("db:purge leaves alert Odd\"Alert: NodeDB cannot drop this name\n").to_stderr
+        expect { tasks.purge }.to output("db:purge leaves alert Odd \"Alert: NodeDB cannot drop this name\n").to_stderr
 
         conn = ActiveRecord::Base.connection
         expect(conn.collections).to be_empty
-        expect(standalone_objects(conn).reject { |_, names| names.empty? }).to eq("ALERTS" => ['Odd"Alert'])
+        expect(standalone_objects(conn).reject { |_, names| names.empty? }).to eq("ALERTS" => ['Odd "Alert'])
       end
 
       it "drops a procedure whose name contains a space", :needs_unreleased_server do

@@ -709,8 +709,9 @@ Moved to [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md) — NodeDB-side
 quirks grouped by user impact (adapter-compensated, requires awareness).
 Per-bug reproductions and workaround history
 live in the [issue tracker](https://github.com/mkhairi/activerecord-nodedb-adapter/issues?q=%22%5Bupstream%3ANodeDB%5D%22).
-The full suite last passed on 2026-12-27 against upstream `65122e5b6`. The
-known issues were not retested one by one on that build.
+The full suite last passed on 2026-12-27 against upstream `65122e5b6`. Of the
+known issues, only those on self-joins, ranked sorts, `select("*")` on a join
+and `db:purge` were retested on that build.
 
 ## License
 

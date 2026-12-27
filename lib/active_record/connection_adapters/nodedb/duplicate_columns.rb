@@ -11,7 +11,7 @@ module NodeDB
     end
 
     # A result raises for one of two reasons. Its column list comes twice, as
-    # in a join of a collection to itself. There the values prove nothing,
+    # for `SELECT a.*, b.*`. There the values prove nothing,
     # because older builds return the other row on both sides. Or two columns of
     # one name differ in a row. Equal ones are harmless, as in `select(:id)`
     # after a ranked search.

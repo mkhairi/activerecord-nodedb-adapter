@@ -17,6 +17,19 @@ RSpec.describe ActiveRecord::NoDatabaseError, :integration do
     false
   end
 
+  # Rails raises another error for both when NodeDB refuses the login.
+  it "is raised over pgwire without a database: key, and for postgres" do
+    {nil => /the default database of the login/, "postgres" => /postgres/}.each do |database, message|
+      config = config_for(database, transport: :pg).compact
+      conn = ActiveRecord::ConnectionAdapters::NodedbAdapter.new(config)
+
+      expect { conn.select_value("SELECT 1") }.to raise_error(described_class, message) { |error|
+        expect(error.connection_pool).to be(conn.pool)
+      }
+      expect(ActiveRecord::ConnectionAdapters::NodedbAdapter.database_exists?(config)).to be(false)
+    end
+  end
+
   %i[pg native].each do |transport|
     context "over #{transport}" do
       let(:missing) { "no_db_#{SecureRandom.hex(4)}" }

@@ -103,7 +103,8 @@ lock, a CTE, or `includes` with references raises `ArgumentError`.
   primary key, as in `hits.reselect(:topic).distinct`, they can return equal
   rows. The load, `count` and `size` then raise `ArgumentError`, and `ids` still
   reads the keys. After `nearest_vector` with a join, or with a subquery in
-  `where`, NodeDB applies `distinct` on every build.
+  `where`, NodeDB applies `distinct` on every build. Measured on
+  `document_strict` collections.
 - **`reverse_order`** raises `ActiveRecord::IrreversibleOrderError`.
 - **`or`** joins two searches that differ only in their conditions. With a plain
   relation it raises `ArgumentError`.

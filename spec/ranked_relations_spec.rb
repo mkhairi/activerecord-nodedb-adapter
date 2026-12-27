@@ -469,22 +469,39 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
       end
 
       # The model gets its own pool, which an async executor must exist for.
-      it "raises after an asynchronous load_async" do
+      def with_async_queries
         executor = ActiveRecord.async_query_executor
         ActiveRecord.async_query_executor = :global_thread_pool
         thing.establish_connection(ActiveRecord::Base.connection_db_config.configuration_hash)
         ActiveRecord::Base.asynchronous_queries_tracker.start_session
-        begin
+        yield
+      ensure
+        ActiveRecord::Base.asynchronous_queries_tracker.finalize_session(true)
+        thing.remove_connection
+        ActiveRecord.async_query_executor = executor
+      end
+
+      it "raises after an asynchronous load_async" do
+        with_async_queries do
           near.each do |label, search|
             relation = search.call(thing.all).reselect(:topic).distinct.load_async
 
             expect(relation).to be_scheduled, label
             expect { relation.to_a }.to raise_error(refusal), label
           end
-        ensure
-          ActiveRecord::Base.asynchronous_queries_tracker.finalize_session(true)
-          thing.remove_connection
-          ActiveRecord.async_query_executor = executor
+        end
+      end
+
+      # NodeDB returns no equal rows here, so the example repeats them.
+      it "raises for equal rows on each call after an asynchronous load_async" do
+        with_async_queries do
+          relation = topics.call
+          relation.define_singleton_method(:instantiate_records) { |rows, &block| super(rows, &block) * 2 }
+          relation.load_async
+
+          expect(relation).to be_scheduled
+          2.times { expect { relation.to_a }.to raise_error(ArgumentError, /cannot load these distinct records/) }
+          expect(relation).not_to be_loaded
         end
       end
 
