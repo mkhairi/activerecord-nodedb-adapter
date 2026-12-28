@@ -42,7 +42,7 @@ RSpec.describe "a join with an order" do
     let(:bob) { ["c2", "bob", [["o2", 20]]] }
     let(:cid) { ["c3", "cid", []] }
 
-    it "eager_load returns the records and their associations" do
+    it "eager_load returns the records and their associations", :aggregate_failures do
       eager = customer.eager_load(:orders)
 
       expect(tree(eager.order(:id))).to eq([ann, bob, cid])
@@ -51,6 +51,7 @@ RSpec.describe "a join with an order" do
       expect(tree(eager.order("name"))).to eq([ann, bob, cid])
       expect(tree(eager.where(id: %w[c1 c2]).order("#{orders}.total DESC"))).to eq([ann, bob])
       expect(tree(eager.order(id: :desc).limit(2))).to eq([cid, bob])
+      expect(tree(eager.where(id: %w[c1 c2]).order("#{orders}.total ASC").limit(2))).to eq([ann, bob])
       expect(tree([eager.first, eager.last])).to eq([ann, cid])
       expect(tree(customer.includes(:orders).where(orders => {total: 20..}).order(:id))).to eq([["c1", "ann", [["o3", 30]]], bob])
       expect(order.eager_load(:customer).order(total: :desc).map { |o| [o.id, o.customer.name] })
@@ -61,6 +62,14 @@ RSpec.describe "a join with an order" do
       named = order.joins(:customer).select(:id, "#{customers}.name AS customer_name")
 
       expect(named.order(total: :desc).map { |o| [o.id, o.customer_name] }).to eq([%w[o3 ann], %w[o2 bob], %w[o1 ann]])
+    end
+
+    it "a query with binds returns its rows each time it runs" do
+      query = order.joins(:customer).order(:total)
+
+      [[10, "o1", "ann"], [20, "o2", "bob"], [30, "o3", "ann"]].each do |total, id, name|
+        expect(query.where(total: total..).limit(1).pluck("#{orders}.id AS o", "#{customers}.name AS n")).to eq([[id, name]])
+      end
     end
   end
 
@@ -77,7 +86,7 @@ RSpec.describe "a join with an order" do
   describe "the SQL" do
     let(:visitor) { ActiveRecord::ConnectionAdapters::Nodedb::ArelVisitor.new(ActiveRecord::ConnectionAdapters::NodedbAdapter.allocate) }
     let(:table) { Arel::Table.new(:orders) }
-    let(:joined) { table.project(table[:id]).join(Arel::Table.new(:customers)).on(Arel.sql("TRUE")) }
+    let(:joined) { table.project(table[:id]).join(Arel::Table.new(:customers)).on(table[:customer_id].eq(Arel::Table.new(:customers)[:id])) }
 
     def sql(query) = visitor.compile(query.ast)
 
@@ -87,6 +96,20 @@ RSpec.describe "a join with an order" do
       2.times { expect(sql(query)).to end_with(%(ORDER BY "orders"."id", NULL)) }
       expect(sql(joined.clone.tap { |q| q.ast.orders.clear })).not_to include("NULL")
       expect(sql(table.project(table[:id]).order(table[:id]))).not_to include("NULL")
+    end
+
+    it "stays preparable and retryable" do
+      collector = Arel::Collectors::SQLString.new
+      collector.preparable = collector.retryable = true
+      visitor.compile(joined.order(table[:id]).ast, collector)
+
+      expect([collector.preparable, collector.retryable]).to eq([true, true])
+    end
+
+    it "comes from the visitor of the adapter" do
+      adapter = ActiveRecord::ConnectionAdapters::NodedbAdapter.allocate
+
+      expect(adapter.send(:arel_visitor)).to be_a(ActiveRecord::ConnectionAdapters::Nodedb::ArelVisitor)
     end
 
     it "gets no key with DISTINCT or GROUP BY" do

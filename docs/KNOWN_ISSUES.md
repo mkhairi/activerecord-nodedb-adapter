@@ -12,8 +12,8 @@ keep the record).
 Last suite run: **2026-12-27** (nodedb 0.7.2, `65122e5b6`). The full suite
 passed on it. Of the entries, only those on self-joins, ranked sorts,
 `select("*")` on a join, queries around a join, sorted joins and `db:purge` were
-retested on that build. The
-notes below name the older builds of each entry's own retest. Upstream `main` at
+retested on that build. The notes below name the older builds of each entry's
+own retest. Upstream `main` at
 `8fd197474` fixes BUG-097 and BUG-098. `7e636b3ff` fixed BUG-095, so its
 note is pruned. `cab3268e4` fixed
 BUG-092 and BUG-094. `05905cb68` fixed BUG-086, BUG-090, BUG-091 and
@@ -63,12 +63,13 @@ You write idiomatic AR; the adapter swallows the workaround:
   `rails db:migrate`, `db:schema:load`, and `db:prepare` work
   normally.
 - **A join with an order** — NodeDB returns NULL in the renamed columns of a
-  join, without an error, when the order names a column that is not selected
+  join, without an error, when each sort key is a column that is not selected
   under its own name. Measured on released 0.7.2, `6dc90172e`, `9d7f4d910`,
   `79440ea82` and `65122e5b6`. `eager_load` renames every column, so its records
-  had nil attributes and empty associations. The
-  adapter adds a constant last sort key: `ORDER BY "orders"."total" ASC, NULL`.
-  The order of the rows stays the same. Your own SQL needs the key too, in
+  had nil attributes and empty associations. The adapter adds a constant last
+  sort key to a join with an order, except with `distinct` or `group`:
+  `ORDER BY "orders"."total" ASC, NULL`. The order of the rows stays the same.
+  Your own SQL needs the key too, in
   `find_by_sql` and in `from("orders JOIN customers ON ...")`.
 - **GRAPH TRAVERSE / INSERT EDGE quirks** — JSON-array row parsed and
   `IN 'collection'` threaded automatically by the `Graph` concern;

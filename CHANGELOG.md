@@ -33,7 +33,7 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   attributes were nil and the associations empty, without an error. A column of a
   join under an alias, such as `select("customers.name AS customer_name")`, keeps
   its value with an order too. NodeDB returns NULL there, so the adapter adds the
-  sort key `NULL` to a join with an order.
+  sort key `NULL` to a join with an order, except with `distinct` or `group`.
 
 ### Documentation
 
