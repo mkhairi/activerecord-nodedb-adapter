@@ -71,7 +71,7 @@ loads.
 |---|---|---|
 | With a vector index | The `metric` of the index | Not in the result |
 | `document_strict` without an index | Squared L2 | Not in the result |
-| Schemaless without an index | Squared L2 | Last, with a `nil` `search_distance` |
+| Schemaless, `kv` or `columnar` without an index | Squared L2 | Last, with a `nil` `search_distance` |
 
 An empty relation means that no row in the scope has a vector to compare.
 
