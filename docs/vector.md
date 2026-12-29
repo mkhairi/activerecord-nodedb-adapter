@@ -67,11 +67,14 @@ loads.
 
 `search_distance` is a Float:
 
-| Collection | Distance | A row without a vector |
-|---|---|---|
-| With a vector index | The `metric` of the index | Not in the result |
-| `document_strict` without an index | Squared L2 | Not in the result |
-| Schemaless, `kv` or `columnar` without an index | Squared L2 | Last, with a `nil` `search_distance` |
+| Collection | Distance |
+|---|---|
+| With a vector index | The `metric` of the index |
+| Without an index | Squared L2 |
+
+A row without a vector is not in the result. `nearest_vector` adds a condition
+for this. `unscope(:where)`, `except(:where)` and `only` remove it, and the
+relation then raises `ArgumentError`. `unscope(where: :column)` works.
 
 An empty relation means that no row in the scope has a vector to compare.
 
@@ -94,14 +97,16 @@ A join on a `has_many` association repeats a record for each joined row, and
 
 ```ruby
 Article.search_vector(:embedding, query_embedding, limit: 10)
-# => [{ "surrogate" => 12, "distance" => 0.043 }, ...]
+# => [{ "id" => "a1", "surrogate" => 12, "distance" => 0.043 }, ...]
 
 # With a filter (safe SQL fragment, no user input; keep columns unqualified)
 Article.search_vector(:embedding, query_embedding, limit: 5, filter: "published = true")
 ```
 
 `search_vector` returns an Array of `{ "id", "surrogate", "distance" }`
-hashes: the document id, the internal surrogate id and the distance. On a
+hashes: the document id, the internal surrogate id and the distance. NodeDB
+`38d9d9f91` and newer do not return the surrogate id, so it is `nil` there. A
+row without a vector is not in the result. On a
 schemaless collection, NodeDB's `SEARCH ... USING VECTOR()` result also
 carries the document's other fields. The hashes leave them out. Look up
 content with a follow-up query when needed.

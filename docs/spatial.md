@@ -71,7 +71,8 @@ SELECT * FROM places WHERE ST_Intersects(geom, ST_MakeEnvelope(-74.0, 40.7, -73.
 ```
 
 `order_by_distance` adds a `distance` attribute in meters. `as:` renames it.
-It is a String, so call `to_f` on it. It is `nil` for a row with no geometry,
+It is a Float on NodeDB `38d9d9f91` and newer, and a String on older builds, so
+call `to_f` on it. It is `nil` for a row with no geometry,
 and that row sorts last.
 
 `count` counts the rows, and that includes a row with no geometry. `ids`,
@@ -102,8 +103,9 @@ Place.within_distance(lat: 40.75, lon: -73.98, meters: 1000).pluck(:id).size
 ```
 
 A filter and `order_by_distance` together load, and `first` and `exists?`
-work. `ids`, `pluck`, `count`, `update_all` and `delete_all` raise on that
-combination. To read the keys in distance order, load the records:
+work. `count` without a `limit` raises on that combination. Builds before `38d9d9f91`, released 0.7.2 included,
+raise for `ids`, `pluck`, `update_all` and `delete_all` too. To read the keys in
+distance order there, load the records:
 
 ```ruby
 Place.within_distance(lat: 40.75, lon: -73.98, meters: 1000)

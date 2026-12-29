@@ -58,6 +58,7 @@ module ActiveRecord
           # database is connected.
           establish_connection
           drop_dependents
+          drop_standalone
 
           # `db:purge`, `db:test:prepare` and a stale-schema `db:prepare`
           # call this. Iterate collections
@@ -76,7 +77,6 @@ module ActiveRecord
               connection.drop_collection(connection.quote_column_name(name), if_exists: true)
             end
           end
-          drop_standalone
         end
 
         def charset
@@ -116,9 +116,12 @@ module ActiveRecord
           raise unless e.message.include?("permission denied")
         end
 
-        # DROP COLLECTION leaves these in place, with their data. SHOW lists
-        # only the connected database. Types, sequences and functions stay:
-        # schema.rb can refer to them and does not create them.
+        # Builds before `38d9d9f91`, released 0.7.2 included, leave these in
+        # place on DROP COLLECTION, with their data. Newer builds refuse DROP
+        # COLLECTION while an aggregate, a retention policy or an alert exists on
+        # the collection, so these go first. SHOW lists only the connected
+        # database. Types, sequences and functions stay: schema.rb can refer to
+        # them and does not create them.
         STANDALONE = {
           # SHOW also lists the tiers of a retention policy. IF EXISTS skips
           # them, and DROP RETENTION POLICY removes them.
@@ -141,6 +144,7 @@ module ActiveRecord
                 warn "db:purge leaves #{object.downcase} #{name}: NodeDB cannot drop this name"
               else
                 # Only an admin, or the owner of an aggregate, can drop these.
+                # Where one blocks DROP COLLECTION, that statement names it.
                 raise unless e.message.include?("permission denied")
               end
             end

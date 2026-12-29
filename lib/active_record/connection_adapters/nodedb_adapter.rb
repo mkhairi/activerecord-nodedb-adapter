@@ -133,6 +133,11 @@ module ActiveRecord
         collection_storage(table_name) == "kv"
       end
 
+      # True when DESCRIBE reports the vector engine, nil when it names none.
+      def vector_collection?(table_name)
+        collection_storage(table_name)&.==("vector")
+      end
+
       # NodeDB rejects RETURNING inside an explicit transaction on the
       # storages in NO_RETURNING_IN_TRANSACTION. There, leave off a RETURNING
       # of the primary key, default or explicit. The call returns no rows.
@@ -204,6 +209,10 @@ module ActiveRecord
       # PostgreSQL's float8[] type, for a vector bound as a parameter.
       FLOAT8_ARRAY_OID = 1022
 
+      # PostgreSQL's float4[] type. NodeDB `38d9d9f91` and newer give it to a
+      # VECTOR column in a result.
+      FLOAT4_ARRAY_OID = 1021
+
       # The DEFAULT expression in a DESCRIBE type. A quoted string can hold
       # any word, so the constraint that ends the clause must close the type.
       # An escaped '' reads as two adjacent strings, which keeps the match linear.
@@ -223,6 +232,7 @@ module ActiveRecord
       def initialize_type_map(m = type_map)
         super
         m.register_type(VECTOR_OID) { |_oid, _fmod, sql_type| Nodedb::Type::Vector.new(sql_type: sql_type) }
+        m.register_type(FLOAT4_ARRAY_OID, Nodedb::Type::Vector.new)
         m.register_type(GEOMETRY_OID) { |_oid, _fmod, sql_type| Nodedb::Type::Geometry.new(sql_type: sql_type) }
         m.register_type("json") { Nodedb::Type::Json.new }
         m.register_type("jsonb") { Nodedb::Type::Json.new }
