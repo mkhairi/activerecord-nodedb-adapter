@@ -90,7 +90,8 @@ These calls give a relation without the guard:
   table at the current time.
 - `unscope(:from)`, `except(:from)`, `only(:where)` and a later `from` drop the
   time. Writes on the relation still raise. `default_scoped` drops both.
-- `reload`, `lock!` and `with_lock` read the current row.
+- `reload`, `lock!` and `with_lock` read the current row. NodeDB `38d9d9f91` and
+  newer refuse the last two.
 
 ### Queries that the server rejects
 

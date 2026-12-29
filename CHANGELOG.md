@@ -21,9 +21,24 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
   `nearest_sparse` of one collection raises `ActiveRecord::StatementInvalid`, also
   with the primary key selected. NodeDB refuses the statement. Use `hits.uniq` or
   `hits.map(&:topic).uniq`. Measured on `document_strict` collections.
+- **Breaking**: `nearest_vector` and `search_vector` leave out every row without a
+  vector. Before, a schemaless, `kv` or `columnar` collection without a vector
+  index returned them last, with a nil distance. A `nearest_vector` relation
+  raises `ArgumentError` after `unscope(:where)`, `except(:where)` or `only`,
+  because these remove the condition on the vector column.
 
 ### Fixed
 
+- On NodeDB `38d9d9f91`, `nearest_vector` with a condition on the primary key
+  only no longer returns rows without a vector that do not match, and
+  `delete_all` no longer deletes them.
+- `search_distance` is nil for a NaN distance. It was 0.0, which reads as an
+  exact match.
+- `db:purge` works on NodeDB `38d9d9f91`, which refuses to drop a collection that
+  has a continuous aggregate, a retention policy or an alert. The purge drops
+  these first.
+- A vector column of a `document_strict` collection in a raw result no longer
+  prints `unknown OID 1021` on NodeDB `38d9d9f91`. `cast_values` gives an Array.
 - `ActiveRecord::NoDatabaseError` holds the connection pool on NodeDB `65122e5b6`
   and newer, which refuse a login to a missing database over pgwire. On these
   builds it is also raised for a config without `database:` and for a missing
@@ -37,9 +52,15 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ### Documentation
 
+- Known issues: `lock`, `lock!` and `with_lock` raise on NodeDB `38d9d9f91`.
+  Older builds take no lock.
+- Known issues: a sort by `vector_distance` in your own SQL needs
+  `where.not(embedding: nil)` on NodeDB `38d9d9f91`.
+- The notes on sorted joins, on a `from` around a join and on spatial filters
+  name `38d9d9f91`, which fixes them.
+- `surrogate` in a `search_vector` row is nil on NodeDB `38d9d9f91`.
 - Known issues: a condition, an order or an aggregate on a `from` around a join
   gives nil on NodeDB `65122e5b6` too. The note named older builds only.
-- `docs/vector.md` tells where a `kv` or `columnar` row without a vector goes.
 - The notes on self-joins, ranked sorts, `distinct`, `select("*")` on a join,
   unknown `engine_options:` keys and `db:purge` name the builds that they apply
   to: before `65122e5b6`, released 0.7.2 included.

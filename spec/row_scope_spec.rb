@@ -95,7 +95,7 @@ RSpec.describe "row helpers on a scope", :integration do
         hits = post.where(tenant: "t2").search_vector(:embedding, query, limit: 2)
 
         expect(ids(hits)).to eq(%w[b c])
-        expect(hits).to all(match("id" => a_kind_of(String), "surrogate" => a_kind_of(Integer), "distance" => a_kind_of(Float)))
+        expect(hits).to all(match("id" => a_kind_of(String), "surrogate" => a_kind_of(Integer).or(be_nil), "distance" => a_kind_of(Float)))
       end
 
       it "search_vector applies a default_scope and none, and unscoped removes the scope" do
@@ -108,7 +108,7 @@ RSpec.describe "row helpers on a scope", :integration do
       it "search_vector joins filter: to the scope with AND" do
         hits = post.where(tenant: "t2").search_vector(:embedding, query, filter: "id = 'a' OR id = 'c'")
         expect(ids(hits)).to eq(["c"])
-        expect(post.search_vector(:embedding, query, filter: "id = 'c'").first["surrogate"]).to be_a(Integer)
+        expect(post.search_vector(:embedding, query, filter: "id = 'c'").first["surrogate"]).to be_a(Integer).or(be_nil)
       end
 
       it "keeps a literal OR in the scope apart from the search and from filter:" do

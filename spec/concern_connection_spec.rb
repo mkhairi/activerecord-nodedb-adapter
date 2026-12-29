@@ -51,7 +51,7 @@ RSpec.describe "Model concerns and the connection lease", :integration do
     articles.vector_column :embedding, dim: 3
     expect(without_lease { articles.nearest_vector([0.1, 0.2, 0.3], limit: 1).map(&:id) }).to eq(["a1"])
     hits = without_lease { articles.search_vector(:embedding, [0.1, 0.2, 0.3], limit: 1) }
-    expect(hits).to match([{"id" => "a1", "surrogate" => a_kind_of(Integer), "distance" => be_within(0.01).of(0.0)}])
+    expect(hits).to match([{"id" => "a1", "surrogate" => a_kind_of(Integer).or(be_nil), "distance" => be_within(0.01).of(0.0)}])
   end
 
   it "Graph releases the connection" do

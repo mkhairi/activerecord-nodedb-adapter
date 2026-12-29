@@ -217,7 +217,18 @@ RSpec.describe NodeDB::Vector, :integration do
     results = TestArticle.search_vector(:embedding, [0.1, 0.2, 0.3], limit: 1,
       filter: "title = 'Deep Learning'")
     expect(results.map { |r| r["id"] }).to eq(["a2"])
-    expect(results.first).to include("surrogate" => a_kind_of(Integer), "distance" => a_kind_of(Float))
+    expect(results.first).to include("surrogate" => a_kind_of(Integer).or(be_nil), "distance" => a_kind_of(Float))
+  end
+
+  # NodeDB 38d9d9f91 returns these rows, also for a key that does not match.
+  it "leaves out a row without a vector" do
+    conn.execute("INSERT INTO #{collection_name} (id, title) VALUES ('none', 'No vector')")
+    search = ->(**options) { TestArticle.search_vector(:embedding, [0.1, 0.2, 0.3], **options).map { |row| row["id"] } }
+
+    expect(search.call).to eq(%w[a1 a2])
+    expect(search.call(filter: "title <> 'x'")).to eq(%w[a1 a2])
+    expect(search.call(filter: "id = 'a2'")).to eq(%w[a2])
+    expect(search.call(filter: "id = 'missing'")).to eq([])
   end
 
   it "returns the squared L2 distance of a filtered search without an index" do

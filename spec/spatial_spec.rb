@@ -334,13 +334,30 @@ RSpec.describe NodeDB::Spatial, :integration do
             expect(labels).to eq({})
           end
 
-          it "raises after a spatial filter and changes no row" do
-            filtered = writable.within_distance(lat: 0, lon: 0, meters: 350_000).order_by_distance(lat: 0, lon: 0)
-            [filtered, filtered.limit(2), filtered.offset(1)].each do |relation|
-              expect { relation.update_all(label: "z") }.to raise_error(ActiveRecord::StatementInvalid)
-              expect { relation.delete_all }.to raise_error(ActiveRecord::StatementInvalid)
+          let(:filtered) { writable.within_distance(lat: 0, lon: 0, meters: 350_000).order_by_distance(lat: 0, lon: 0) }
+
+          # Builds before 38d9d9f91, released 0.7.2 included, raise.
+          it "after a spatial filter writes the right rows, or raises and changes no row" do
+            {filtered => %w[a b d], filtered.limit(2) => %w[b d], filtered.offset(1) => %w[a d]}.each do |relation, ids|
+              conn.execute("UPDATE #{written} SET label = 'n' WHERE id <> ''")
+              relation.update_all(label: "z")
+              expect(labels).to eq(unchanged.merge(ids.to_h { |id| [id, "z"] }))
+            rescue ActiveRecord::StatementInvalid
+              expect(labels).to eq(unchanged)
             end
+          end
+
+          it "after a spatial filter deletes the right rows, or raises and deletes none" do
+            filtered.limit(2).delete_all
+            expect(labels).to eq(unchanged.except("b", "d"))
+          rescue ActiveRecord::StatementInvalid
             expect(labels).to eq(unchanged)
+          end
+
+          it "writes the nearest rows after a spatial filter", :needs_unreleased_server do
+            expect(filtered.limit(2).update_all(label: "z")).to eq(2)
+            expect(filtered.offset(2).delete_all).to eq(1)
+            expect(labels).to eq("b" => "z", "c" => "n", "d" => "z", "e" => "n")
           end
         end
       end

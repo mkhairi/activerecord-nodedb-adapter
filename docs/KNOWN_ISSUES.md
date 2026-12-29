@@ -9,10 +9,10 @@ comments). This list tracks the **latest upstream
 only** — resolved issues are pruned (git history and the CHANGELOG
 keep the record).
 
-Last suite run: **2026-12-27** (nodedb 0.7.2, `65122e5b6`). The full suite
-passed on it. Of the entries, only those on self-joins, ranked sorts,
-`select("*")` on a join, queries around a join, sorted joins and `db:purge` were
-retested on that build. The notes below name the older builds of each entry's
+Last suite run: **2026-12-29** (`main` at `38d9d9f91`). The full suite
+passed on it. Of the entries, only those on row locks, rows without a vector,
+spatial filters, `select("*")` on a join, queries around a join, sorted joins and
+`db:purge` were retested on that build. The notes below name the older builds of each entry's
 own retest. Upstream `main` at
 `8fd197474` fixes BUG-097 and BUG-098. `7e636b3ff` fixed BUG-095, so its
 note is pruned. `cab3268e4` fixed
@@ -65,7 +65,7 @@ You write idiomatic AR; the adapter swallows the workaround:
 - **A join with an order** — NodeDB returns NULL in the renamed columns of a
   join, without an error, when each sort key is a column that is not selected
   under its own name. Measured on released 0.7.2, `6dc90172e`, `9d7f4d910`,
-  `79440ea82` and `65122e5b6`. `eager_load` renames every column, so its records
+  `79440ea82` and `65122e5b6`. `38d9d9f91` returns the values. `eager_load` renames every column, so its records
   had nil attributes and empty associations. The adapter adds a constant last
   sort key to a join with an order, except with `distinct` or `group`:
   `ORDER BY "orders"."total" ASC, NULL`. The order of the rows stays the same.
@@ -166,7 +166,14 @@ You write idiomatic AR; the adapter swallows the workaround:
   `db:test:prepare` purges the test database, and `schema.rb` does not create
   these again. Create them in the test setup. For a user that is not an
   admin, the purge leaves each of these that NodeDB refuses to drop, without a
-  message.
+  message. When one of them is an aggregate, a retention policy or an alert on a
+  collection, NodeDB `38d9d9f91` and newer also refuse to drop that collection.
+  The purge then raises, and the message names the object. The collections that
+  come later in the list stay.
+- **`drop_table` and `drop_collection` can raise** — NodeDB `38d9d9f91` and newer
+  refuse to drop a collection that has a continuous aggregate, a retention policy
+  or an alert. The message names each one. Drop these first. Older builds,
+  released 0.7.2 included, drop the collection and leave these in place.
 - **`db:purge` keeps types, sequences and functions** — `schema.rb` can refer
   to them and does not create them. Creating one again raises "already
   exists". A sequence keeps its value. The sequence of a `serial` column goes
@@ -174,7 +181,10 @@ You write idiomatic AR; the adapter swallows the workaround:
 - **`db:purge` keeps an alert whose name contains a double quote or a control
   character** — NodeDB cannot drop it. On builds before `65122e5b6`, released
   0.7.2 included, the same holds for a procedure whose name contains a space.
-  The purge prints a warning and goes on.
+  The purge prints a warning and goes on. NodeDB `38d9d9f91` and newer refuse to
+  drop the collection of such an alert, so the purge raises after the warning.
+  `db:drop` removes the database with the alert. NodeDB does not drop its
+  `default` database.
 - **`WHERE` predicates and `COLLATE NOCASE` are lost** — NodeDB reports
   neither. A partial unique index reloads as a full one, so a reload can
   reject rows.
@@ -245,8 +255,28 @@ You write idiomatic AR; the adapter swallows the workaround:
 - **`count`, `distinct` and `size` on an unloaded relation raise on
   `within_bbox` and `within_distance`** — NodeDB rejects an aggregate or a
   DISTINCT over a spatial filter. Use `.pluck(:id).size`. After a filter,
-  `ids`, `pluck` and `count` also raise on `order_by_distance`.
+  `count` also raises on `order_by_distance`. On builds before `38d9d9f91`,
+  released 0.7.2 included, `ids` and `pluck` raise there too.
   [spatial.md](spatial.md#limits) lists the other limits.
+- **Row locks** — `lock`, `lock!` and `with_lock` raise
+  `ActiveRecord::StatementInvalid` on NodeDB `38d9d9f91` and newer. Older builds,
+  released 0.7.2 included, take no lock and raise no error. Use a transaction and
+  retry it on SQLSTATE 40001, optimistic locking with `lock_version`, or
+  `with_advisory_lock` around the transaction. The adapter raises for an advisory
+  lock inside an open transaction.
+- **A sort by `vector_distance` in your own SQL can return and delete other
+  rows** — with a filter by primary key only, NodeDB `38d9d9f91` also returns the
+  rows whose vector is NULL, when the key does not match them. `delete_all` on
+  such a relation deletes them. Add the condition
+  `where.not(embedding: nil)`. `nearest_vector` and `search_vector` leave these
+  rows out. Leave the condition out for the vector engine: its rows always have a
+  vector, and older builds find no row with it.
+- **`text_match` on the vector engine** — NodeDB `38d9d9f91` returns NULL for the
+  vector and the distance, and the order is wrong. `search_vector` with such a
+  `filter:` returns no rows. `nearest_vector` with such a condition returns
+  records with a nil vector and a nil `search_distance`, in a wrong order. On
+  older builds `search_vector` matches no row, and `nearest_vector` raises on
+  released 0.7.2. Use a `document_strict` collection.
 - **A join of a collection to itself** — on builds before `65122e5b6`, released
   0.7.2 included, NodeDB returns the columns of both sides for `"t".*`, unless
   the collection is schemaless. `65122e5b6` returns the columns of `"t"` only.
@@ -303,7 +333,7 @@ You write idiomatic AR; the adapter swallows the workaround:
 - **A query around a join**, such as
   `Order.from(Order.joins(:customer), :orders)`, reads NULL for each column that
   it names, without an error, when it has a condition, an order or an aggregate.
-  Measured on `65122e5b6`: `pluck` gives nil, `sum` 0, `maximum` nil and
+  `38d9d9f91` returns the values. Measured on `65122e5b6`: `pluck` gives nil, `sum` 0, `maximum` nil and
   `exists?(id: ...)` false, and `group(...).count` has one nil key. A record
   load is right. So are `count`, `pluck` and `ids` without a condition or an order.
   On older builds, released 0.7.2 included, a join with a subquery gives nil from

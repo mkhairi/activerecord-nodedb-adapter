@@ -18,7 +18,7 @@ module NodeDB
     end
 
     # The distance of a record that `nearest_vector` returned, as a Float. It is
-    # nil where NodeDB reports none. A model with its own `search_distance`
+    # nil where NodeDB reports none, or NaN. A model with its own `search_distance`
     # attribute keeps it, as with `search_score`.
     def search_distance
       search_result("search_distance", DISTANCE, "distance", "nearest_vector")
@@ -32,7 +32,9 @@ module NodeDB
         raise ActiveModel::MissingAttributeError, "this #{self.class} has no search #{noun}. Read it from #{searches}"
       end
 
-      self[column]&.to_f
+      # NodeDB sends NaN for a NULL vector. As text, `to_f` makes 0.0 of it.
+      value = self[column]
+      value.to_f unless value.nil? || value.to_s == "NaN"
     end
 
     # Returns `relation` ordered by `score`, an SQL expression, best first. A

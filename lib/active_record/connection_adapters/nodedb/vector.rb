@@ -18,6 +18,26 @@ module NodeDB
       class_attribute :_vector_columns, default: {}
     end
 
+    # The IS NOT NULL of `nearest_vector`. Its own class tells it from a
+    # condition of the caller.
+    HasVector = Class.new(Arel::Nodes::NotEqual)
+    private_constant :HasVector
+
+    # `unscope(:where)`, `except` and `only` remove the condition, and then a
+    # write reaches rows without a vector.
+    module KeepsVector # :nodoc:
+      def arel(aliases = nil)
+        conditions = where_clause.ast
+        conditions = conditions.is_a?(Arel::Nodes::And) ? conditions.children : [conditions]
+        # The search puts each condition in parentheses.
+        return super if conditions.any? { |node| (node.is_a?(Arel::Nodes::Grouping) ? node.expr : node).is_a?(HasVector) }
+
+        raise ArgumentError, "nearest_vector needs its condition on the vector column. " \
+          "Remove your own conditions with unscope(where: :column), or before the search"
+      end
+    end
+    private_constant :KeepsVector
+
     class_methods do
       def vector_column(name, dim:, metric: :cosine)
         self._vector_columns = _vector_columns.merge(name.to_sym => {dim: dim, metric: metric})
@@ -32,6 +52,13 @@ module NodeDB
         limit = NodeDB::SearchScore.limit!(limit)
         # This call checks the embedding.
         NodeDB::SQL::Vector.search(table: table_name, column: column, embedding: embedding, limit: limit)
+        # NodeDB `38d9d9f91` and newer return the rows without a vector last.
+        # With a filter by primary key only, they return those rows even when the
+        # key does not match, so delete_all removes them. The vector engine has no
+        # such rows, and there older builds find nothing with this condition.
+        unless nodedb_vector_engine?
+          relation = relation.where(HasVector.new(relation.arel_table[column], nil)).extending(KeepsVector)
+        end
         floats = Array(embedding).map { |v| Float(v) }.join(", ")
 
         distance = with_connection { |conn| "vector_distance(#{conn.quote_column_name(column)}, ARRAY[#{floats}])" }
@@ -39,10 +66,11 @@ module NodeDB
       end
 
       # Returns an Array of Hashes with keys "id", "surrogate", "distance".
-      # NodeDB's SEARCH ... USING VECTOR() projects `id`, `_surrogate`,
-      # and the computed `distance` as real result columns (identical over
-      # pgwire and native). `id` is the document id on schemaless,
-      # document_strict and vector-engine collections.
+      # `id` is the document id. `surrogate` is NodeDB's `_surrogate` column,
+      # and nil on `38d9d9f91` and newer, which do not return that column.
+      # A row without a vector is left out. NodeDB `38d9d9f91` and newer return
+      # it last, without a distance, even when it does not match a filter by
+      # primary key.
       # The column name goes out without quotes, and NodeDB folds it to lower
       # case. A column with upper-case letters in its name is not found.
       #
@@ -76,7 +104,15 @@ module NodeDB
         else
           with_connection { |conn| conn.select_all(search) }
         end
-        rows.map do |row|
+        # NodeDB folds the unquoted name. A result where no row has a vector can
+        # lack the column, so the distance counts too. Builds that send
+        # `_surrogate` also give no distance to a filtered search on the vector
+        # engine, where each row has a vector, so there it does not count.
+        vector = column.to_s.downcase
+        rows.filter_map do |row|
+          next if row.key?(vector) && row[vector].nil?
+          next if row.key?("distance") && !row.key?("_surrogate") && [nil, "NaN"].include?(row["distance"]&.to_s)
+
           {
             "id" => row["id"],
             "surrogate" => row["_surrogate"] && Integer(row["_surrogate"]),

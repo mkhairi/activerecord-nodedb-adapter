@@ -111,8 +111,8 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
 
     it "returns records best first, with the values of the raw SQL" do
       each_search do |label, search, ids, sql, direction, reader|
-        where = "WHERE text_match(body, 'solar')" if label == "fts_search"
-        raw = conn.select_all("SELECT id, #{sql} AS s FROM #{name} #{where} ORDER BY #{sql} #{direction} LIMIT 20")
+        where = (label == "fts_search") ? "text_match(body, 'solar')" : "embedding IS NOT NULL"
+        raw = conn.select_all("SELECT id, #{sql} AS s FROM #{name} WHERE #{where} ORDER BY #{sql} #{direction} LIMIT 20")
         hits = search.call(doc.all).to_a
 
         expect(hits).to all(be_a(doc))
@@ -749,6 +749,86 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
       expect { two.nearest_vector(query, limit: 1) }.to raise_error(ArgumentError, /column is required.*2 columns/)
     end
 
+    # NodeDB 38d9d9f91 adds "n" to a search that filters by primary key only.
+    it "nearest_vector neither returns nor deletes a row without a vector" do
+      nearest = doc.nearest_vector(query, limit: 20)
+
+      expect(nearest.where(id: "b").ids).to eq(%w[b])
+      expect(doc.where(id: %w[b missing]).nearest_vector(query, limit: 20).ids).to eq(%w[b])
+      expect(nearest.where(id: "missing").delete_all).to eq(0)
+      expect(nearest.where(id: "b").delete_all).to eq(1)
+      expect(doc.pluck(:id)).to match_array(%w[a c d e n])
+      expect(nearest.delete_all).to eq(4)
+      expect(doc.pluck(:id)).to eq(%w[n])
+    end
+
+    # NodeDB 38d9d9f91 and newer give the column a type over pgwire.
+    it "reads a vector column of a raw result without a warning" do
+      value = nil
+      expect { value = conn.select_all("SELECT embedding FROM #{name} WHERE id = 'c'").cast_values.first }
+        .not_to output.to_stderr
+
+      expect(value.to_s.scan(/[\d.]+/).map(&:to_f)).to eq([0.5, 0.5, 0.0])
+    end
+
+    it "nearest_vector raises when its condition on the vector is removed" do
+      nearest = doc.where(id: "b").nearest_vector(query, limit: 20)
+
+      [nearest.unscope(:where), nearest.except(:where), nearest.only(:order, :limit), nearest.unscope(where: :embedding)].each do |relation|
+        expect { relation.where(id: "b").delete_all }.to raise_error(ArgumentError, /needs its condition/)
+        expect { relation.to_a }.to raise_error(ArgumentError, /needs its condition/)
+      end
+      expect(doc.count).to eq(6)
+      expect(nearest.unscope(where: :id).ids).to eq(%w[a b c d e])
+      expect(nearest.or(doc.where(id: "a").nearest_vector(query, limit: 20)).ids).to eq(%w[a b])
+    end
+
+    %w[kv columnar].each do |engine|
+      it "nearest_vector on #{engine} leaves out a row without a vector" do
+        other = "#{name}_#{engine}"
+        conn.execute("CREATE COLLECTION #{other} (id TEXT PRIMARY KEY, embedding VECTOR(3)) WITH (engine='#{engine}')")
+        conn.execute("INSERT INTO #{other} (id, embedding) VALUES ('a', ARRAY[1.0, 0.0, 0.0]), ('b', ARRAY[0.0, 1.0, 0.0])")
+        conn.execute("INSERT INTO #{other} (id) VALUES ('n')")
+        model = Class.new(ActiveRecord::Base) do
+          self.table_name = other
+          self.primary_key = "id"
+          include NodeDB::Vector
+
+          vector_column :embedding, dim: 3
+        end
+
+        expect(model.nearest_vector(query, limit: 5).ids).to eq(%w[a b])
+        expect(model.where(id: "b").nearest_vector(query, limit: 5).ids).to eq(%w[b])
+      ensure
+        conn.drop_collection(other, if_exists: true)
+      end
+    end
+
+    it "search_distance is nil for NaN" do
+      record = doc.select("id, 'NaN' AS nodedb_search_distance").first
+
+      expect(record.search_distance).to be_nil
+    end
+
+    it "nearest_vector finds the rows of the vector engine" do
+      other = "#{name}_ve"
+      conn.execute("CREATE COLLECTION #{other} (id TEXT PRIMARY KEY, embedding VECTOR(3), t TEXT) WITH (engine='vector', vector_field='embedding', dim=3)")
+      conn.execute("INSERT INTO #{other} (id, embedding, t) VALUES ('a', ARRAY[1.0, 0.0, 0.0], 'x'), ('b', ARRAY[0.0, 1.0, 0.0], 'y')")
+      model = Class.new(ActiveRecord::Base) do
+        self.table_name = other
+        def self.name = "VectorEngineNearest"
+        include NodeDB::Vector
+
+        vector_column :embedding, dim: 3
+      end
+
+      expect(model.nearest_vector(query, limit: 5).ids).to eq(%w[a b])
+      expect(model.where(t: "y").nearest_vector(query, limit: 5).ids).to eq(%w[b])
+      expect(model.search_vector(:embedding, query, filter: "id = 'b'").map { |row| row["id"] }).to eq(%w[b])
+    ensure
+      conn.drop_collection(other, if_exists: true)
+    end
+
     it "nearest_vector uses the metric of the index, and L2 squared without one" do
       other = "#{name}_s"
       conn.create_collection(other)
@@ -765,7 +845,7 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
 
       plain = hits.call
       expect(plain.first(2)).to contain_exactly(["a", 1.0], ["b", 1.0])
-      expect(plain.drop(2)).to eq([["c", 1.25], ["n", nil]])
+      expect(plain.drop(2)).to eq([["c", 1.25]])
       conn.create_vector_index("#{other}_v", on: other, column: :embedding, metric: :cosine, dim: 3)
       expect(hits.call).to eq([["a", 0.0], ["b", 0.2929], ["c", 1.0]])
 
@@ -785,5 +865,48 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
   context "over native" do
     include_context "native transport"
     include_examples "ranked relations"
+  end
+
+  it "casts a vector column of a raw result to an Array", :needs_unreleased_server do
+    raw = "raw_vec_#{SecureRandom.hex(4)}"
+    conn = ActiveRecord::Base.connection
+    conn.execute("CREATE COLLECTION #{raw} (id TEXT PRIMARY KEY, embedding VECTOR(3)) WITH (engine='document_strict')")
+    conn.execute("INSERT INTO #{raw} (id, embedding) VALUES ('c', ARRAY[0.5, 0.5, 0.0])")
+
+    expect(conn.select_all("SELECT embedding FROM #{raw}").cast_values).to eq([[0.5, 0.5, 0.0]])
+  ensure
+    conn.drop_collection(raw, if_exists: true)
+  end
+
+  it "refuses a row lock", :needs_unreleased_server do
+    locked = "locked_#{SecureRandom.hex(4)}"
+    conn = ActiveRecord::Base.connection
+    conn.create_collection(locked)
+    model = Class.new(ActiveRecord::Base) { self.table_name = locked }
+
+    expect { model.lock.to_a }.to raise_error(ActiveRecord::StatementInvalid, /FOR UPDATE/)
+  ensure
+    conn.drop_collection(locked, if_exists: true)
+  end
+
+  it "nearest_vector keeps a key filter on a schemaless collection with a vector index" do
+    indexed = "keyed_#{SecureRandom.hex(4)}"
+    conn = ActiveRecord::Base.connection
+    conn.create_collection(indexed)
+    conn.create_vector_index("idx_#{indexed}", on: indexed, column: :embedding, metric: :l2, dim: 3)
+    conn.execute("INSERT INTO #{indexed} (id, embedding) VALUES ('a', ARRAY[1.0, 0.0, 0.0]), ('b', ARRAY[0.0, 1.0, 0.0])")
+    conn.execute("INSERT INTO #{indexed} (id, t) VALUES ('n', 'x')")
+    model = Class.new(ActiveRecord::Base) do
+      self.table_name = indexed
+      include NodeDB::Vector
+
+      vector_column :embedding, dim: 3
+    end
+
+    expect(model.where(id: "b").nearest_vector([1.0, 0.0, 0.0], limit: 5).ids).to eq(%w[b])
+    expect(model.where(id: "b").nearest_vector([1.0, 0.0, 0.0], limit: 5).delete_all).to eq(1)
+    expect(model.pluck(:id)).to match_array(%w[a n])
+  ensure
+    conn.drop_collection(indexed, if_exists: true)
   end
 end
