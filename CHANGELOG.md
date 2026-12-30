@@ -10,6 +10,11 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+## [0.1.0.alpha.37] — 2026-12-30
+
+Tracks NodeDB upstream 0.7.2 at `38d9d9f91`. Requires NodeDB upstream
+`main` at `6dc90172e` or newer and `nodedb-ruby >= 0.1.0.alpha.23`.
+
 ### Added
 
 - `show_tenants` without a name lists every tenant, as does
