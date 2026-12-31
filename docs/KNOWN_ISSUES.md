@@ -271,8 +271,18 @@ You write idiomatic AR; the adapter swallows the workaround:
   such a relation deletes them. `7c735b314` and newer return only the rows that
   match. On `38d9d9f91`, add the condition
   `where.not(embedding: nil)`. `nearest_vector` and `search_vector` leave these
-  rows out. Leave the condition out for the vector engine: its rows always have a
-  vector, and older builds find no row with it.
+  rows out. Leave the condition out for the vector engine, as the next entry tells.
+- **`where(embedding: nil)` on the vector engine matches every row** — so
+  `delete_all`, `destroy_all` and `update_all` on it change every row.
+  `where.not(embedding: nil)` matches no row. Neither raises an error. Seen on
+  released 0.7.2, `65122e5b6`, `38d9d9f91` and `7c735b314`, for the vector column
+  only. Do not use these conditions: each row of this engine has a vector.
+  `nearest_vector` and `search_vector` are not affected.
+- **`hybrid_search` on the vector engine returns a nil vector** — the records and
+  their order are right, but the vector attribute is nil. Seen on the same builds.
+  Call `reload` on a record to read its vector, or use a `document_strict`
+  collection. Builds before `38d9d9f91`, released 0.7.2 included, also ignore the
+  text rank there.
 - **`text_match` on the vector engine** — NodeDB `38d9d9f91` returns NULL for the
   vector and the distance, and the order is wrong. `search_vector` with such a
   `filter:` returns no rows. `nearest_vector` with such a condition returns

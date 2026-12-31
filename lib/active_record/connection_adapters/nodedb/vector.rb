@@ -55,8 +55,8 @@ module NodeDB
         # NodeDB `38d9d9f91` and newer return the rows without a vector last.
         # With a filter by primary key only, `38d9d9f91` returns those rows even
         # when the key does not match, so delete_all removes them. `7c735b314`
-        # does not. The vector engine has no such rows, and there older builds
-        # find nothing with this condition.
+        # does not. The vector engine has no such rows, and there NodeDB,
+        # `7c735b314` included, can find nothing with this condition.
         unless nodedb_vector_engine?
           relation = relation.where(HasVector.new(relation.arel_table[column], nil)).extending(KeepsVector)
         end

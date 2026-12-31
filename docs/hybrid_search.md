@@ -58,6 +58,11 @@ The rules for scopes, for later calls such as `where` and `count`, for
 `offset`, and for a model with its own `search_score` attribute are the same
 as for [`nearest_sparse`](sparse_vector.md#scopes-and-later-calls).
 
+## Vector engine
+
+On a collection with `engine: :vector`, the vector attribute of each record is
+nil. The other attributes and the order are right. Call `reload` to read the vector.
+
 ## Schemaless collections
 
 NodeDB reports only `id` of a schemaless collection. The search selects the

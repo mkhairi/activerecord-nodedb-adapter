@@ -12,6 +12,9 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ### Documentation
 
+- The known issues warn that `where(embedding: nil)` matches every row on the
+  vector engine, also in `delete_all`, and that `hybrid_search` returns a nil
+  vector there.
 - The known issues name `7c735b314` as the build that fixes two vector entries:
   your own `vector_distance` sort with a filter by primary key, and `text_match`
   on the vector engine.
