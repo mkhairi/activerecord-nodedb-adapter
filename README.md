@@ -43,10 +43,10 @@ handling and SQL building.
 | Migration DSL     | Working — `create_collection` (with `bitemporal:` flag), `create_vector_index`, `drop_collection` |
 | Model concerns    | Vector, SparseVector, Graph (with `graph_path`, `graph_stats`), Timeseries, Spatial, KV, FTS, HybridSearch |
 | Ops surface       | `show_stats` / `show_metrics` / `show_memory` / `show_roles` / `show_tenant` / `show_tenants` / `set_tenant` |
-| Test suite        | 1274 examples against live NodeDB on `38d9d9f91` |
+| Test suite        | 1274 examples against live NodeDB on `7c735b314` |
 | Rails versions    | 8.1, checked on 8.1.4.1 |
 | Ruby versions     | 4.0+ (developed on 4.0.1) |
-| NodeDB versions   | **0.7.2**, `main` at `6dc90172e` or newer (suite last run 2026-12-29 on `38d9d9f91`) |
+| NodeDB versions   | **0.7.2**, `main` at `6dc90172e` or newer (suite last run 2026-12-31 on `7c735b314`) |
 | Sample app        | [mkhairi/nodedb-on-rails](https://github.com/mkhairi/nodedb-on-rails) (Rails 8.1, full CRUD demo across every NodeDB engine + ops dashboard + personalized PageRank + bitemporal AuditLog) |
 
 ## Installation
@@ -709,10 +709,9 @@ Moved to [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md) — NodeDB-side
 quirks grouped by user impact (adapter-compensated, requires awareness).
 Per-bug reproductions and workaround history
 live in the [issue tracker](https://github.com/mkhairi/activerecord-nodedb-adapter/issues?q=%22%5Bupstream%3ANodeDB%5D%22).
-The full suite last passed on 2026-12-29 against upstream `38d9d9f91`. Of the
-known issues, only those on row locks, rows without a vector, spatial filters,
-`select("*")` on a join, queries around a join, sorted joins and `db:purge` were
-retested on that build.
+The full suite last passed on 2026-12-31 against upstream `7c735b314`. Of the
+known issues, only those on your own `vector_distance` sort and on `text_match`
+with the vector engine were retested on that build.
 
 ## License
 

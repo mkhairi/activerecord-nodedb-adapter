@@ -53,9 +53,10 @@ module NodeDB
         # This call checks the embedding.
         NodeDB::SQL::Vector.search(table: table_name, column: column, embedding: embedding, limit: limit)
         # NodeDB `38d9d9f91` and newer return the rows without a vector last.
-        # With a filter by primary key only, they return those rows even when the
-        # key does not match, so delete_all removes them. The vector engine has no
-        # such rows, and there older builds find nothing with this condition.
+        # With a filter by primary key only, `38d9d9f91` returns those rows even
+        # when the key does not match, so delete_all removes them. `7c735b314`
+        # does not. The vector engine has no such rows, and there older builds
+        # find nothing with this condition.
         unless nodedb_vector_engine?
           relation = relation.where(HasVector.new(relation.arel_table[column], nil)).extending(KeepsVector)
         end
@@ -69,8 +70,8 @@ module NodeDB
       # `id` is the document id. `surrogate` is NodeDB's `_surrogate` column,
       # and nil on `38d9d9f91` and newer, which do not return that column.
       # A row without a vector is left out. NodeDB `38d9d9f91` and newer return
-      # it last, without a distance, even when it does not match a filter by
-      # primary key.
+      # it last, without a distance. `38d9d9f91` does so even when it does not
+      # match a filter by primary key.
       # The column name goes out without quotes, and NodeDB folds it to lower
       # case. A column with upper-case letters in its name is not found.
       #
