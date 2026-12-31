@@ -32,7 +32,7 @@ module NodeDB
         raise ActiveModel::MissingAttributeError, "this #{self.class} has no search #{noun}. Read it from #{searches}"
       end
 
-      # NodeDB sends NaN for a NULL vector. As text, `to_f` makes 0.0 of it.
+      # NodeDB `38d9d9f91` sends NaN for a NULL vector. As text, `to_f` makes 0.0 of it.
       value = self[column]
       value.to_f unless value.nil? || value.to_s == "NaN"
     end

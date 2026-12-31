@@ -9,10 +9,11 @@ comments). This list tracks the **latest upstream
 only** — resolved issues are pruned (git history and the CHANGELOG
 keep the record).
 
-Last suite run: **2026-12-29** (`main` at `38d9d9f91`). The full suite
-passed on it. Of the entries, only those on row locks, rows without a vector,
-spatial filters, `select("*")` on a join, queries around a join, sorted joins and
-`db:purge` were retested on that build. The notes below name the older builds of each entry's
+Last suite run: **2026-12-31** (`main` at `7c735b314`). The full suite
+passed on it. Of the entries, only those on your own `vector_distance` sort and
+on `text_match` with the vector engine were retested on that build. Those on row
+locks, spatial filters, `select("*")` on a join, queries around a join, sorted
+joins and `db:purge` were last retested on `38d9d9f91`. The notes below name the older builds of each entry's
 own retest. Upstream `main` at
 `8fd197474` fixes BUG-097 and BUG-098. `7e636b3ff` fixed BUG-095, so its
 note is pruned. `cab3268e4` fixed
@@ -267,7 +268,8 @@ You write idiomatic AR; the adapter swallows the workaround:
 - **A sort by `vector_distance` in your own SQL can return and delete other
   rows** — with a filter by primary key only, NodeDB `38d9d9f91` also returns the
   rows whose vector is NULL, when the key does not match them. `delete_all` on
-  such a relation deletes them. Add the condition
+  such a relation deletes them. `7c735b314` and newer return only the rows that
+  match. On `38d9d9f91`, add the condition
   `where.not(embedding: nil)`. `nearest_vector` and `search_vector` leave these
   rows out. Leave the condition out for the vector engine: its rows always have a
   vector, and older builds find no row with it.
@@ -276,7 +278,8 @@ You write idiomatic AR; the adapter swallows the workaround:
   `filter:` returns no rows. `nearest_vector` with such a condition returns
   records with a nil vector and a nil `search_distance`, in a wrong order. On
   older builds `search_vector` matches no row, and `nearest_vector` raises on
-  released 0.7.2. Use a `document_strict` collection.
+  released 0.7.2. `7c735b314` and newer return the right values and order. On the
+  other builds, use a `document_strict` collection.
 - **A join of a collection to itself** — on builds before `65122e5b6`, released
   0.7.2 included, NodeDB returns the columns of both sides for `"t".*`, unless
   the collection is schemaless. `65122e5b6` returns the columns of `"t"` only.
