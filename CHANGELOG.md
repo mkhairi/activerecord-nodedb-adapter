@@ -10,6 +10,11 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+## [0.1.0.alpha.38] — 2027-01-02
+
+Tracks NodeDB upstream `main` at `c2110d5d7`. Requires NodeDB upstream
+`main` at `6dc90172e` or newer and `nodedb-ruby >= 0.1.0.alpha.23`.
+
 ### Fixed
 
 - Over pgwire, each bound integer, float, decimal and boolean carries its type.
