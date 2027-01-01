@@ -213,6 +213,17 @@ module ActiveRecord
       # VECTOR column in a result.
       FLOAT4_ARRAY_OID = 1021
 
+      # The type each bound Ruby value is sent with over pgwire. NodeDB reads an
+      # untyped parameter as text. Without a type, a schemaless field stores 5 as
+      # '5', and a filter on a stored number finds no row.
+      PARAMETER_ENCODERS = {
+        Integer => PG::TextEncoder::Integer.new(oid: 20),
+        Float => PG::TextEncoder::Float.new(oid: 701),
+        BigDecimal => PG::TextEncoder::Numeric.new(oid: 1700),
+        TrueClass => PG::TextEncoder::Boolean.new(oid: 16),
+        FalseClass => PG::TextEncoder::Boolean.new(oid: 16)
+      }.each_value(&:freeze).freeze
+
       # The DEFAULT expression in a DESCRIBE type. A quoted string can hold
       # any word, so the constraint that ends the clause must close the type.
       # An escaped '' reads as two adjacent strings, which keeps the match linear.
@@ -278,11 +289,49 @@ module ActiveRecord
       # parameter as text, which the vector engine rejects. Send a vector as
       # a float8[] parameter. The native shim takes no typed parameter, so a
       # native bind sends the text form.
+      #
+      # A BigDecimal stays a BigDecimal over pgwire, so PARAMETER_ENCODERS
+      # types it. AR turns it into a String. An Integer that does not fit int8
+      # goes as text, without a type.
       def type_cast(value)
+        return value.to_s if value.is_a?(Integer) && value.bit_length > 63 && !native_transport?
+        return value if value.is_a?(BigDecimal) && !native_transport?
         return super unless value.is_a?(Nodedb::Type::Vector::Data)
         return value.to_s if native_transport?
 
         {value: "{" + value.values.join(",") + "}", type: FLOAT8_ARRAY_OID, format: 0}
+      end
+
+      # Types the parameters of `exec_params`.
+      private def add_pg_encoders
+        map = PG::TypeMapByClass.new
+        PARAMETER_ENCODERS.each { |klass, encoder| map[klass] = encoder }
+        @raw_connection.type_map_for_queries = map
+      end
+
+      # A prepared statement takes its parameter types when it is prepared, and
+      # AR passes none. The types are part of the key, because one SQL text can
+      # carry an Integer in one call and a String in the next.
+      private def prepare_statement(sql, binds, conn)
+        @parameter_oids = type_casted_binds(binds).to_a.map do |value|
+          value.is_a?(Hash) ? value.fetch(:type, 0) : PARAMETER_ENCODERS[value.class]&.oid || 0
+        end
+        key = sql_key(sql)
+        return @statements[key] if @statements.key?(key)
+
+        name = @statements.next_key
+        begin
+          conn.prepare(name, sql, @parameter_oids)
+        rescue => e
+          raise translate_exception_class(e, sql, binds)
+        end
+        conn.get_last_result
+        @statements[key] = name
+      end
+
+      # AR also deletes a stale statement by this key, right after it ran.
+      private def sql_key(sql)
+        "#{super}-#{@parameter_oids&.join(",")}"
       end
 
       # Shared internals: run a SHOW command and return Array<Hash>.
