@@ -10,6 +10,26 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Fixed
+
+- Over pgwire, each bound integer, float, decimal and boolean carries its type.
+  Before, a schemaless collection stored them as text. `where("n > ?", 10)` compared
+  text, so it matched 5. On NodeDB `c2110d5d7`, `where(n: 5)` found no row whose `n`
+  is a number. Typed columns were right.
+
+  Rows that an older version wrote over pgwire still hold text. `where(ok: true)` no
+  longer finds them, and on NodeDB `c2110d5d7` no number filter does. Convert each
+  such field once, when you upgrade:
+
+  ```sql
+  UPDATE readings SET n = CAST(n AS BIGINT), f = CAST(f AS FLOAT), d = CAST(d AS DECIMAL), ok = CAST(ok AS BOOLEAN);
+  ```
+
+  A bound integer against a TEXT column, `where("code = ?", 5)`, now raises
+  `operator does not exist: text = integer`. Against a TEXT primary key it raises
+  nothing, and on NodeDB `c2110d5d7` a `count` is 0. Pass a String, or use the hash
+  form, `where(code: 5)`, which converts it.
+
 ### Documentation
 
 - The known issues name `7c735b314` as the build that fixes two vector entries:
