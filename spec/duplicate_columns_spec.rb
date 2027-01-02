@@ -3,8 +3,6 @@ require "securerandom"
 require_relative "support/ranked_search"
 
 # A result with the columns of two rows gives a record the id of the other row.
-# Builds before `65122e5b6`, released 0.7.2 included, return both sides for
-# `"t".*` too when a collection joins itself.
 RSpec.describe NodeDB::DuplicateColumns do
   shared_examples "a join of a collection to itself" do
     let(:conn) { ActiveRecord::Base.connection }
@@ -28,8 +26,6 @@ RSpec.describe NodeDB::DuplicateColumns do
 
     def stored = conn.select_rows("SELECT id, parent_id, title FROM #{name}").sort
 
-    # Older builds can return the other row on both sides, so equal values raise
-    # too.
     it "raises for a load of both sides, and changes no row" do
       both = node.joins(:parent).select("*")
       {
@@ -44,7 +40,7 @@ RSpec.describe NodeDB::DuplicateColumns do
       expect(stored).to eq(seed)
     end
 
-    it "loads the rows of the child", :needs_unreleased_server do
+    it "loads the rows of the child" do
       rows = ->(relation) { relation.map { |r| [r.id, r.parent_id, r.title] } }
 
       expect(rows.call(node.joins(:parent))).to match_array(seed.drop(1))
@@ -56,7 +52,7 @@ RSpec.describe NodeDB::DuplicateColumns do
       expect(rows.call(node.joins(:parent).where(id: "s"))).to eq([%w[s s ts]])
     end
 
-    it "writes to the child only", :needs_unreleased_server do
+    it "writes to the child only" do
       node.joins(:parent).first.update!(title: "x")
       expect(stored).to eq([["a", nil, "ta"], %w[b a x], %w[c a tc], %w[d b td]])
       node.joins(:parent).find_each { |record| record.update!(title: "y") }
@@ -69,7 +65,7 @@ RSpec.describe NodeDB::DuplicateColumns do
       expect(node.preload(:parent).map { |r| [r.id, r.parent&.id] }).to match_array(seed.map { |row| row.first(2) })
     end
 
-    it "eager_load and columns by name give the ids of the child", :needs_unreleased_server do
+    it "eager_load and columns by name give the ids of the child" do
       children = [%w[b a], %w[c a], %w[d b]]
       listed = stub_const("DupNode", node_class(name))
       listed.enumerate_columns_in_select_statements = true
@@ -93,7 +89,7 @@ RSpec.describe NodeDB::DuplicateColumns do
       expect(node.select("*, upper(title) AS up").find("a").up).to eq("TA")
     end
 
-    it "bulk writes change only the rows that the join matches", :needs_unreleased_server do
+    it "bulk writes change only the rows that the join matches" do
       expect(node.joins(:parent).order(:id).limit(1).update_all(title: "x")).to eq(1)
       expect(stored).to eq([["a", nil, "ta"], %w[b a x], %w[c a tc], %w[d b td]])
       expect(node.joins(:parent).where(title: "td").delete_all).to eq(1)
@@ -102,7 +98,7 @@ RSpec.describe NodeDB::DuplicateColumns do
       expect(stored).to eq([["a", nil, "ta"]])
     end
 
-    it "loads a join with another collection, distinct and an expression included", :needs_unreleased_server do
+    it "loads a join with another collection, distinct and an expression included" do
       other = "#{name}_o"
       conn.execute("CREATE COLLECTION #{other} (id TEXT PRIMARY KEY, title TEXT) WITH (engine='document_strict')")
       conn.execute("INSERT INTO #{other} (id, title) VALUES ('a', 'other')")
@@ -132,7 +128,7 @@ RSpec.describe NodeDB::DuplicateColumns do
     end
 
     # NodeDB gives such a join no duplicate columns.
-    it "loads a self-join of a schemaless collection", :needs_unreleased_server do
+    it "loads a self-join of a schemaless collection" do
       loose = "#{name}_l"
       conn.create_collection(loose)
       conn.execute("INSERT INTO #{loose} (id, extra) VALUES ('a', 'xa')")
@@ -167,14 +163,14 @@ RSpec.describe NodeDB::DuplicateColumns do
 
     def result(columns, *rows) = ActiveRecord::Result.new(columns, rows)
 
-    it "raises for a repeated column list, and for one name with different values" do
+    it "raises for one name with different values only" do
       check = ->(*args) { described_class.check!(result(*args), model) }
 
       expect(check.call(%w[id title], ["a", "a"])).to be_nil
       expect(check.call(%w[id score id], ["a", 0.9, "a"], ["b", 0.5, "b"])).to be_nil
-      [[%w[id id]], [%w[id title id title], %w[a x a x]], [%w[id title id title], %w[a x b y]]].each do |args|
-        expect { check.call(*args) }.to raise_error(ArgumentError, /DupModel has the column "id" twice/)
-      end
+      expect(check.call(%w[id title id title], %w[a x a x])).to be_nil
+      expect(check.call(%w[id id])).to be_nil
+      expect { check.call(%w[id title id title], %w[a x b y]) }.to raise_error(ArgumentError, /DupModel has the column "id" twice/)
       expect { check.call(%w[id score id], ["a", 0.9, "a"], ["b", 0.5, nil]) }
         .to raise_error(ArgumentError, /DupModel has the column "id" twice/)
     end

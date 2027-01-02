@@ -19,8 +19,7 @@ module ActiveRecord
         # `if_not_exists: true` leaves an existing collection as it is.
         #
         # `engine_options:` adds engine settings to the WITH clause. NodeDB
-        # raises for a key that it does not know. Builds before `65122e5b6`,
-        # released 0.7.2 included, ignore it.
+        # raises for a key that it does not know.
         #
         # `id: false` does nothing. Any other option raises ArgumentError.
         #

@@ -18,7 +18,7 @@ module NodeDB
     end
 
     # The distance of a record that `nearest_vector` returned, as a Float. It is
-    # nil where NodeDB reports none, or NaN. A model with its own `search_distance`
+    # nil where NodeDB reports none. A model with its own `search_distance`
     # attribute keeps it, as with `search_score`.
     def search_distance
       search_result("search_distance", DISTANCE, "distance", "nearest_vector")
@@ -32,9 +32,7 @@ module NodeDB
         raise ActiveModel::MissingAttributeError, "this #{self.class} has no search #{noun}. Read it from #{searches}"
       end
 
-      # NodeDB `38d9d9f91` sends NaN for a NULL vector. As text, `to_f` makes 0.0 of it.
-      value = self[column]
-      value.to_f unless value.nil? || value.to_s == "NaN"
+      self[column]&.to_f
     end
 
     # Returns `relation` ordered by `score`, an SQL expression, best first. A
@@ -90,17 +88,6 @@ module NodeDB
           "outside the ranking. Use pluck and compute it in Ruby"
       end
 
-      # Builds before `65122e5b6`, released 0.7.2 included, ignore DISTINCT here,
-      # so the values keep their duplicates.
-      def pluck(*column_names)
-        if distinct_value
-          raise ArgumentError, "a ranked search cannot pluck distinct values, because NodeDB returns duplicates. " \
-            "Use pluck(...).uniq"
-        end
-
-        super
-      end
-
       def exists?(conditions = :none)
         return super if !conditions || conditions.is_a?(ActiveRecord::Base)
         return ids.any? if conditions == :none
@@ -113,7 +100,7 @@ module NodeDB
       def pick(*column_names) = pluck(*column_names).then(&:first)
 
       def offset!(_value)
-        raise ArgumentError, "a ranked search cannot apply an offset, because NodeDB ranks only LIMIT rows. " \
+        raise ArgumentError, "a ranked search cannot apply an offset, because a hybrid score depends on LIMIT, so pages repeat rows. " \
           "Use a larger limit: and leave out the first records"
       end
 
@@ -148,24 +135,6 @@ module NodeDB
 
       def distinct_rows?
         distinct_value || select_values.grep(String).any? { |value| value.match?(/\A\s*DISTINCT\b/i) }
-      end
-
-      # Builds before `65122e5b6`, released 0.7.2 included, ignore DISTINCT in a
-      # ranked search of one collection. Newer builds raise. Rows are equal only
-      # when the select list leaves out the primary key. DISTINCT allows no equal
-      # rows, so equal rows mean a wrong result.
-      def exec_queries(&block)
-        super.tap do |loaded|
-          next unless distinct_rows?
-
-          rows = loaded.select(&:persisted?).map(&:attributes_before_type_cast)
-          next if rows.uniq.size == rows.size
-
-          # load_async marks the relation as loaded before this runs.
-          reset
-          raise ArgumentError, "a ranked search cannot load these distinct records, because NodeDB returns duplicates. " \
-            "Remove distinct, and call uniq on the values in Ruby"
-        end
       end
 
       # `first`, `second` and `take` load the relation. Rails gives them their

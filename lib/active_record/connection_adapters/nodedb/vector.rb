@@ -52,11 +52,8 @@ module NodeDB
         limit = NodeDB::SearchScore.limit!(limit)
         # This call checks the embedding.
         NodeDB::SQL::Vector.search(table: table_name, column: column, embedding: embedding, limit: limit)
-        # NodeDB `38d9d9f91` and newer return the rows without a vector last.
-        # With a filter by primary key only, `38d9d9f91` returns those rows even
-        # when the key does not match, so delete_all removes them. `7c735b314`
-        # does not. The vector engine has no such rows, and there older builds
-        # find nothing with this condition.
+        # NodeDB returns the rows without a vector last. The vector engine has no
+        # such rows.
         unless nodedb_vector_engine?
           relation = relation.where(HasVector.new(relation.arel_table[column], nil)).extending(KeepsVector)
         end
@@ -66,12 +63,8 @@ module NodeDB
         NodeDB::SearchScore.rank(relation, distance, limit: limit, direction: "ASC", as: NodeDB::SearchScore::DISTANCE)
       end
 
-      # Returns an Array of Hashes with keys "id", "surrogate", "distance".
-      # `id` is the document id. `surrogate` is NodeDB's `_surrogate` column,
-      # and nil on `38d9d9f91` and newer, which do not return that column.
-      # A row without a vector is left out. NodeDB `38d9d9f91` and newer return
-      # it last, without a distance. `38d9d9f91` does so even when it does not
-      # match a filter by primary key.
+      # Returns an Array of Hashes with keys "id" and "distance". `id` is the
+      # document id. A row without a vector is left out.
       # The column name goes out without quotes, and NodeDB folds it to lower
       # case. A column with upper-case letters in its name is not found.
       #
@@ -106,19 +99,13 @@ module NodeDB
           with_connection { |conn| conn.select_all(search) }
         end
         # NodeDB folds the unquoted name. A result where no row has a vector can
-        # lack the column, so the distance counts too. Builds that send
-        # `_surrogate` also give no distance to a filtered search on the vector
-        # engine, where each row has a vector, so there it does not count.
+        # lack the column, so the distance counts too.
         vector = column.to_s.downcase
         rows.filter_map do |row|
           next if row.key?(vector) && row[vector].nil?
-          next if row.key?("distance") && !row.key?("_surrogate") && [nil, "NaN"].include?(row["distance"]&.to_s)
+          next if row.key?("distance") && row["distance"].nil?
 
-          {
-            "id" => row["id"],
-            "surrogate" => row["_surrogate"] && Integer(row["_surrogate"]),
-            "distance" => row["distance"]&.to_f
-          }
+          {"id" => row["id"], "distance" => row["distance"]&.to_f}
         end
       end
     end

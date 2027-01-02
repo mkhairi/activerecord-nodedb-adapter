@@ -22,7 +22,7 @@ A schemaless collection needs a vector index before `search_vector`
 runs. With no index, `search_vector` raises
 `ActiveRecord::StatementInvalid` with `vector index on '<collection>'
 (<column>) does not exist`. With `filter:`, or on a scope with conditions,
-it raises no error. It returns the squared L2 distance and a `nil` `surrogate`. An index created
+it raises no error. It returns the squared L2 distance. An index created
 after the rows exist covers those rows. A `document_strict` collection
 with a declared `VECTOR(n)` column needs no index (checked in psql).
 
@@ -97,15 +97,13 @@ A join on a `has_many` association repeats a record for each joined row, and
 
 ```ruby
 Article.search_vector(:embedding, query_embedding, limit: 10)
-# => [{ "id" => "a1", "surrogate" => 12, "distance" => 0.043 }, ...]
+# => [{ "id" => "a1", "distance" => 0.043 }, ...]
 
 # With a filter (safe SQL fragment, no user input; keep columns unqualified)
 Article.search_vector(:embedding, query_embedding, limit: 5, filter: "published = true")
 ```
 
-`search_vector` returns an Array of `{ "id", "surrogate", "distance" }`
-hashes: the document id, the internal surrogate id and the distance. NodeDB
-`38d9d9f91` and newer do not return the surrogate id, so it is `nil` there. A
+`search_vector` returns an Array of `{ "id", "distance" }` hashes. A
 row without a vector is not in the result. On a
 schemaless collection, NodeDB's `SEARCH ... USING VECTOR()` result also
 carries the document's other fields. The hashes leave them out. Look up

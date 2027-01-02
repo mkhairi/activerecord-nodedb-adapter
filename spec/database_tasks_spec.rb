@@ -175,18 +175,14 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::DatabaseTasks do
           ActiveRecord::Base.connection.execute("CREATE CONTINUOUS AGGREGATE admin_agg ON own_ts BUCKET '1h' AGGREGATE avg(v) AS av")
           ActiveRecord::Base.connection.execute("CREATE TOPIC admin_topic")
 
-          # NodeDB 38d9d9f91 and newer refuse to drop own_ts while admin_agg exists.
-          begin
-            described_class.new(user_config).purge
-            left = []
-          rescue ActiveRecord::StatementInvalid => e
+          # NodeDB refuses to drop own_ts while admin_agg exists.
+          expect { described_class.new(user_config).purge }.to raise_error(ActiveRecord::StatementInvalid) { |e|
             expect(e.message).to include("cannot drop collection 'own_ts'", "admin_agg")
             expect(e.message).not_to include("own_agg")
-            left = %w[own_ts]
-          end
+          }
 
           conn = ActiveRecord::Base.connection
-          expect(conn.collections - (left.empty? ? [] : %w[own_log])).to eq(left)
+          expect(conn.collections - %w[own_log]).to eq(%w[own_ts])
           expect(standalone_objects(conn).reject { |_, names| names.empty? })
             .to eq("CONTINUOUS AGGREGATES" => %w[admin_agg], "TOPICS" => %w[admin_topic])
         ensure
@@ -320,21 +316,17 @@ RSpec.describe ActiveRecord::ConnectionAdapters::Nodedb::DatabaseTasks do
           "CREATE TOPIC odd_topic"
         ].each { |sql| conn.execute(sql) }
 
-        # NodeDB 38d9d9f91 and newer refuse to drop odd_ts while the alert exists.
-        left = []
+        # NodeDB refuses to drop odd_ts while the alert exists.
         expect do
-          tasks.purge
-        rescue ActiveRecord::StatementInvalid => e
-          expect(e.message).to include("cannot drop collection 'odd_ts'", "alert:Odd")
-          left = %w[odd_ts]
+          expect { tasks.purge }.to raise_error(ActiveRecord::StatementInvalid, /cannot drop collection 'odd_ts'.*alert:Odd/m)
         end.to output("db:purge leaves alert Odd \"Alert: NodeDB cannot drop this name\n").to_stderr
 
         conn = ActiveRecord::Base.connection
-        expect(conn.collections).to eq(left)
+        expect(conn.collections).to eq(%w[odd_ts])
         expect(standalone_objects(conn).reject { |_, names| names.empty? }).to eq("ALERTS" => ['Odd "Alert'])
       end
 
-      it "drops a procedure whose name contains a space", :needs_unreleased_server do
+      it "drops a procedure whose name contains a space" do
         tasks = described_class.new(db_config)
         conn = create_and_connect(db_config)
         conn.execute("CREATE COLLECTION odd_ts (ts TIMESTAMP TIME_KEY, v FLOAT) WITH (engine='timeseries')")

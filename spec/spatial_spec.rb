@@ -106,6 +106,7 @@ RSpec.describe NodeDB::Spatial, :integration do
           expect(ordered.map { |r| r.attributes.keys }).to all(eq(%w[id geom distance]))
           expect(ordered.map(&:id)).to eq(%w[near far none])
           expect(ordered.map { |r| r["distance"]&.to_f }).to match([0.0, be > 0, nil])
+          expect(ordered.first["distance"]).to be_a(conn.native_transport? ? String : Float)
         end
 
         it "counts the rows, with and without a column" do
@@ -336,25 +337,20 @@ RSpec.describe NodeDB::Spatial, :integration do
 
           let(:filtered) { writable.within_distance(lat: 0, lon: 0, meters: 350_000).order_by_distance(lat: 0, lon: 0) }
 
-          # Builds before 38d9d9f91, released 0.7.2 included, raise.
-          it "after a spatial filter writes the right rows, or raises and changes no row" do
+          it "after a spatial filter writes the right rows" do
             {filtered => %w[a b d], filtered.limit(2) => %w[b d], filtered.offset(1) => %w[a d]}.each do |relation, ids|
               conn.execute("UPDATE #{written} SET label = 'n' WHERE id <> ''")
               relation.update_all(label: "z")
               expect(labels).to eq(unchanged.merge(ids.to_h { |id| [id, "z"] }))
-            rescue ActiveRecord::StatementInvalid
-              expect(labels).to eq(unchanged)
             end
           end
 
-          it "after a spatial filter deletes the right rows, or raises and deletes none" do
+          it "after a spatial filter deletes the right rows" do
             filtered.limit(2).delete_all
             expect(labels).to eq(unchanged.except("b", "d"))
-          rescue ActiveRecord::StatementInvalid
-            expect(labels).to eq(unchanged)
           end
 
-          it "writes the nearest rows after a spatial filter", :needs_unreleased_server do
+          it "writes the nearest rows after a spatial filter" do
             expect(filtered.limit(2).update_all(label: "z")).to eq(2)
             expect(filtered.offset(2).delete_all).to eq(1)
             expect(labels).to eq("b" => "z", "c" => "n", "d" => "z", "e" => "n")

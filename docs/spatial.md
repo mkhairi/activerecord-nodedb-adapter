@@ -3,7 +3,7 @@
 NodeDB spatial uses R*-tree indexing, geohash, H3, and OGC predicates
 compatible with PostGIS function names.
 
-> **Status on NodeDB 0.7.2 (`afd208b`):** geometry writes, the read
+> **Status on NodeDB 0.7.3:** geometry writes, the read
 > accessors (`ST_AsText`, `ST_X`, `ST_Y`) and the three helpers below work
 > over pgwire and native. Some relation methods raise on the two filters. See
 > [Limits](#limits).
@@ -71,8 +71,8 @@ SELECT * FROM places WHERE ST_Intersects(geom, ST_MakeEnvelope(-74.0, 40.7, -73.
 ```
 
 `order_by_distance` adds a `distance` attribute in meters. `as:` renames it.
-It is a Float on NodeDB `38d9d9f91` and newer, and a String on older builds, so
-call `to_f` on it. It is `nil` for a row with no geometry,
+It is a Float over pgwire and a
+String over native, so call `to_f` on it. It is `nil` for a row with no geometry,
 and that row sorts last.
 
 `count` counts the rows, and that includes a row with no geometry. `ids`,
@@ -83,8 +83,7 @@ relation selects.
 ### Limits
 
 Measured over pgwire and native, on spatial, document_strict and columnar
-collections. The filter column is from `6dc90172e`. The `order_by_distance`
-column is from released 0.7.2 and `9d7f4d910`.
+collections.
 
 | Call | `within_bbox`, `within_distance` | `order_by_distance` without a filter |
 |------|----------------------------------|---------------------|
@@ -103,15 +102,8 @@ Place.within_distance(lat: 40.75, lon: -73.98, meters: 1000).pluck(:id).size
 ```
 
 A filter and `order_by_distance` together load, and `first` and `exists?`
-work. `count` without a `limit` raises on that combination. Builds before `38d9d9f91`, released 0.7.2 included,
-raise for `ids`, `pluck`, `update_all` and `delete_all` too. To read the keys in
-distance order there, load the records:
-
-```ruby
-Place.within_distance(lat: 40.75, lon: -73.98, meters: 1000)
-  .order_by_distance(lat: 40.75, lon: -73.98)
-  .map(&:id)
-```
+work, and so do `ids`, `pluck`, `update_all` and `delete_all`. `count` without a
+`limit` raises on that combination.
 
 A `group` on an `order_by_distance` relation raises.
 
