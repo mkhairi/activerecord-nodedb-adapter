@@ -2,7 +2,7 @@
 
 > ## ⚠️ ALPHA — DO NOT USE IN PRODUCTION
 >
-> Version: **`0.1.0.alpha.38`**. Requires NodeDB **0.7.3** or newer, and
+> Version: **`0.1.0.alpha.39`**. Requires NodeDB **0.7.3** or newer, and
 > `nodedb-ruby >= 0.1.0.alpha.23`.
 >
 > This adapter is **experimental and unaudited**. It has **never been used or
