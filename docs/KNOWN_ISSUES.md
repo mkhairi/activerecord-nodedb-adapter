@@ -9,19 +9,11 @@ comments). This list tracks the **latest upstream
 only** — resolved issues are pruned (git history and the CHANGELOG
 keep the record).
 
-Last suite run: **2026-12-31** (`main` at `7c735b314`). The full suite
-passed on it. Of the entries, only those on your own `vector_distance` sort and
-on `text_match` with the vector engine were retested on that build. Those on row
-locks, spatial filters, `select("*")` on a join, queries around a join, sorted
-joins and `db:purge` were last retested on `38d9d9f91`. The notes below name the older builds of each entry's
-own retest. Upstream `main` at
-`8fd197474` fixes BUG-097 and BUG-098. `7e636b3ff` fixed BUG-095, so its
-note is pruned. `cab3268e4` fixed
-BUG-092 and BUG-094. `05905cb68` fixed BUG-086, BUG-090, BUG-091 and
-BUG-093. The `joins(...).update_all` entry was retested on `0a23cba1a`. The
-`RETURNING` transaction entry was found there on 2026-12-09. The other
-entries were retested against `fb077ae98`. Everything tracked before
-`fb077ae98` is fixed and pruned except the entries below.
+The adapter needs NodeDB 0.7.3 or newer. This list leaves out what 0.7.3 fixes.
+
+Last suite run: **2027-01-02**, on released 0.7.3. The full suite passed on it. The entries on `distinct`, sorts by a search function,
+spatial filters, row locks and joins were retested on 2026-12-31, on the 0.7.3
+candidate at `0c33d782e`.
 
 One user-visible note: over **HTTP**, a projection whose output columns
 share a name emits `{"id": …, "id_1": …}`, because a JSON object cannot
@@ -63,15 +55,6 @@ You write idiomatic AR; the adapter swallows the workaround:
   metadata collection is keyed on NodeDB's mandatory `id` column);
   `rails db:migrate`, `db:schema:load`, and `db:prepare` work
   normally.
-- **A join with an order** — NodeDB returns NULL in the renamed columns of a
-  join, without an error, when each sort key is a column that is not selected
-  under its own name. Measured on released 0.7.2, `6dc90172e`, `9d7f4d910`,
-  `79440ea82` and `65122e5b6`. `38d9d9f91` returns the values. `eager_load` renames every column, so its records
-  had nil attributes and empty associations. The adapter adds a constant last
-  sort key to a join with an order, except with `distinct` or `group`:
-  `ORDER BY "orders"."total" ASC, NULL`. The order of the rows stays the same.
-  Your own SQL needs the key too, in
-  `find_by_sql` and in `from("orders JOIN customers ON ...")`.
 - **GRAPH TRAVERSE / INSERT EDGE quirks** — JSON-array row parsed and
   `IN 'collection'` threaded automatically by the `Graph` concern;
   harmless libpq stderr noise filtered by `Graph.silence_libpq_noise`.
@@ -97,32 +80,9 @@ You write idiomatic AR; the adapter swallows the workaround:
   or more of them gets a comment line. `metric`, `m`, `ef_construction`,
   `quantization`, `storage_dtype` and `payload_indexes` are never in
   `schema.rb`, so a load uses the server defaults, such as `cosine`.
-- **The vector engine ignores `metric`, `m` and `ef_construction` when it
-  builds its index, on builds before `79440ea82`, released 0.7.2 included** —
-  these builds always use cosine, M 16 and EF 200.
-  With `metric: "l2"`, a search is correct at first and then misses near rows,
-  without an error. This starts when NodeDB seals a segment, by default at
-  65,536 rows. Create the index yourself, with the same metric, before the
-  first row is stored:
-
-  ```ruby
-  create_collection :items, engine: :vector,
-    engine_options: {vector_field: "embedding", dim: 384, metric: "l2"} do |t|
-    t.text :id, primary_key: true
-    t.vector :embedding, dim: 384
-  end
-  create_vector_index :idx_items_emb,
-    on: :items, column: :embedding, metric: :l2, dim: 384
-  ```
-
-  `create_vector_index` does not set `M` or `EF_CONSTRUCTION`. For those, run
-  `execute "CREATE VECTOR INDEX idx_items_emb ON items (embedding) METRIC L2 M
-  32 EF_CONSTRUCTION 400 DIM 384"` instead. To check a collection that holds
-  rows, run `SHOW VECTOR INDEX status ON items.embedding` and compare `metric`,
-  `hnsw_m` and `hnsw_ef_construction`. NodeDB cannot change them once the index
-  holds vectors: create a new collection with the index and copy the rows.
-  Found on `6dc90172e`. `79440ea82` builds the index with the options that you
-  give.
+- **The index options of a vector-engine collection are fixed** — NodeDB cannot
+  change `metric`, `m` and `ef_construction` once the index holds vectors.
+  Create a new collection with the options that you want, and copy the rows.
 - **`schema.rb` can miss the CRDT option** — no catalog reports it, so the
   dumper reads it from the plan of a `DELETE` that it does not run. For a
   collection without a primary key, and for a user who cannot write to the
@@ -168,22 +128,20 @@ You write idiomatic AR; the adapter swallows the workaround:
   these again. Create them in the test setup. For a user that is not an
   admin, the purge leaves each of these that NodeDB refuses to drop, without a
   message. When one of them is an aggregate, a retention policy or an alert on a
-  collection, NodeDB `38d9d9f91` and newer also refuse to drop that collection.
+  collection, NodeDB also refuses to drop that collection.
   The purge then raises, and the message names the object. The collections that
   come later in the list stay.
-- **`drop_table` and `drop_collection` can raise** — NodeDB `38d9d9f91` and newer
-  refuse to drop a collection that has a continuous aggregate, a retention policy
-  or an alert. The message names each one. Drop these first. Older builds,
-  released 0.7.2 included, drop the collection and leave these in place.
+- **`drop_table` and `drop_collection` can raise** — NodeDB refuses to drop a
+  collection that has a continuous aggregate, a retention policy or an alert. The
+  message names each one. Drop these first.
 - **`db:purge` keeps types, sequences and functions** — `schema.rb` can refer
   to them and does not create them. Creating one again raises "already
   exists". A sequence keeps its value. The sequence of a `serial` column goes
   with its collection.
 - **`db:purge` keeps an alert whose name contains a double quote or a control
-  character** — NodeDB cannot drop it. On builds before `65122e5b6`, released
-  0.7.2 included, the same holds for a procedure whose name contains a space.
-  The purge prints a warning and goes on. NodeDB `38d9d9f91` and newer refuse to
-  drop the collection of such an alert, so the purge raises after the warning.
+  character** — NodeDB cannot drop it. The purge prints a warning and goes on.
+  NodeDB refuses to drop the collection of such an alert, so the purge raises
+  after the warning.
   `db:drop` removes the database with the alert. NodeDB does not drop its
   `default` database.
 - **`WHERE` predicates and `COLLATE NOCASE` are lost** — NodeDB reports
@@ -210,21 +168,6 @@ You write idiomatic AR; the adapter swallows the workaround:
   run `UNDROP COLLECTION <name>` instead. The collection then exists, and
   `db:migrate` raises `already exists`. Skip the create in that migration
   when `collections.include?("<name>")`.
-- **`add_index(unique: true)` on duplicate values in a migration, on builds
-  before `79440ea82`, released 0.7.2 included** — NodeDB
-  raises at COMMIT and creates no index, but keeps the rest of the
-  migration. Rails records the version, so a second `db:migrate` does
-  nothing, and a `db:rollback` of that version raises because the index does
-  not exist. After this error, remove the duplicates and add the index in a
-  new migration. Released 0.7.2 is different: it still lists the index, but the
-  index checks no write. Remove it before you add it again.
-  To prevent the error, add a unique index to a table with rows in a
-  migration of its own, and call `disable_ddl_transaction!` in it. The error
-  then leaves the version unrecorded, and `db:migrate` can run again.
-  Other statements before `add_index` in that migration stay applied.
-  On `79440ea82`, `add_index` itself raises. Without `disable_ddl_transaction!`
-  the whole migration rolls back, and `db:migrate` can run again after you
-  remove the duplicates.
 - **Index reflection inside a transaction** — `SHOW INDEXES` sees uncommitted
   DDL, `pg_constraint` and `pg_class` do not. This includes a migration.
   Until COMMIT, a new unique index reports `unique: false`. A unique name
@@ -256,92 +199,34 @@ You write idiomatic AR; the adapter swallows the workaround:
 - **`count`, `distinct` and `size` on an unloaded relation raise on
   `within_bbox` and `within_distance`** — NodeDB rejects an aggregate or a
   DISTINCT over a spatial filter. Use `.pluck(:id).size`. After a filter,
-  `count` also raises on `order_by_distance`. On builds before `38d9d9f91`,
-  released 0.7.2 included, `ids` and `pluck` raise there too.
+  `count` also raises on `order_by_distance`.
   [spatial.md](spatial.md#limits) lists the other limits.
 - **Row locks** — `lock`, `lock!` and `with_lock` raise
-  `ActiveRecord::StatementInvalid` on NodeDB `38d9d9f91` and newer. Older builds,
-  released 0.7.2 included, take no lock and raise no error. Use a transaction and
+  `ActiveRecord::StatementInvalid`. Use a transaction and
   retry it on SQLSTATE 40001, optimistic locking with `lock_version`, or
   `with_advisory_lock` around the transaction. The adapter raises for an advisory
   lock inside an open transaction.
-- **A sort by `vector_distance` in your own SQL can return and delete other
-  rows** — with a filter by primary key only, NodeDB `38d9d9f91` also returns the
-  rows whose vector is NULL, when the key does not match them. `delete_all` on
-  such a relation deletes them. `7c735b314` and newer return only the rows that
-  match. On `38d9d9f91`, add the condition
-  `where.not(embedding: nil)`. `nearest_vector` and `search_vector` leave these
-  rows out. Leave the condition out for the vector engine: its rows always have a
-  vector, and older builds find no row with it.
-- **`text_match` on the vector engine** — NodeDB `38d9d9f91` returns NULL for the
-  vector and the distance, and the order is wrong. `search_vector` with such a
-  `filter:` returns no rows. `nearest_vector` with such a condition returns
-  records with a nil vector and a nil `search_distance`, in a wrong order. On
-  older builds `search_vector` matches no row, and `nearest_vector` raises on
-  released 0.7.2. `7c735b314` and newer return the right values and order. On the
-  other builds, use a `document_strict` collection.
-- **A join of a collection to itself** — on builds before `65122e5b6`, released
-  0.7.2 included, NodeDB returns the columns of both sides for `"t".*`, unless
-  the collection is schemaless. `65122e5b6` returns the columns of `"t"` only.
-  The adapter raises `ArgumentError` when a record load has the whole column list
-  twice, or one column name twice with different values. `SELECT a.*, b.*` and
-  `select("*")` raise on every build. On the older builds, for
-  `Node.joins(:parent)`, select the columns by name, use `preload` or
-  `eager_load`, or set `self.enumerate_columns_in_select_statements = true` on
-  the model. Do not set it on a model of a schemaless collection: it leaves
-  out the fields that the model does not declare.
-- **Joins on builds before `9d7f4d910`, released 0.7.2 included** — a join of
-  a collection to itself can return wrong rows, without an error. The same
-  query can be right on one collection or connection and wrong on another:
-  - `eager_load`, columns by name, `ids` and `pluck` can return NULL ids and
-    values. `count` was right in each test.
-  - `"t".*` with an added column can load wrong records and not raise. With an
-    expression, such as `select("nodes.*, 1 AS extra")`, the ids and values are
-    NULL. With a column of the parent, the records hold the ids of the parents,
-    so a write goes to the parent row.
-  - `delete_all`, and `update_all` with a limit, can change no row. They
-    changed no wrong row in the tests.
-  - `preload` reads the right rows.
-
-  A join with `distinct` or with an added computed column returns NULL in the
-  extra columns, and a record load then raises. Select the columns by name for
-  a join of two collections. `9d7f4d910` returns the right rows for all of
-  these, except that `"t".*` holds both sides on builds before `65122e5b6`.
-- **A sort by `vector_distance` or `sparse_score` in your own SQL** — on
-  `65122e5b6` the direction applies, and `distinct` on one collection raises
-  `ActiveRecord::StatementInvalid`. Builds before it, released 0.7.2 included,
-  ignore the direction and `DISTINCT`, without an error. Measured on
-  `document_strict` collections, on `65122e5b6`, `79440ea82` and released 0.7.2.
-  On the older builds, `DESC` on a distance returns the nearest rows, `ASC` on a
-  sparse score returns the highest scores, and `distinct` keeps the duplicates.
-  A subquery gives the right order and distinct rows on every build. For a
-  distance, compute the value in the subquery and sort outside it:
+- **A record load with the columns of two rows raises** — for
+  `SELECT a.*, b.*` or `select("*")` on a join, the adapter raises
+  `ArgumentError` when two columns of one name differ in a row. The record gets
+  the id of the wrong row otherwise. Select `"t".*`, or the columns by name.
+- **`distinct` with a sort by `vector_distance` or `sparse_score`** — on one
+  collection, it raises `ActiveRecord::StatementInvalid`. For a distance,
+  compute the value in a subquery and sort outside it:
 
   ```ruby
   scored = Item.select("id, topic, vector_distance(emb, ARRAY[0.0, 0.0]) AS d")
-  Item.from(scored, :items).order("d DESC").limit(10)
   Item.from(scored, :items).distinct.order(:d).pluck(:topic, :d)
   ```
 
-  For a sparse score, sort the subquery by `sparse_score(...) DESC` and give it
-  a limit that covers the rows, then sort outside it. NodeDB refuses
-  `sparse_score` in a subquery that has no sort. Without the limit, the subquery
-  holds at most 10 rows on builds before `65122e5b6`, released 0.7.2 included,
-  without an error.
-- **`select("*")` on a join with a subquery or a CTE** names the columns `c.id`
-  and `orders.id`, so the record has a nil id. For a join with a subquery,
-  `65122e5b6` names both columns `id`, and the record load raises
-  `ArgumentError` when they differ. Select the columns by name:
+  For a sparse score, sort the subquery by `sparse_score(...) DESC`, then apply
+  `distinct` outside it. NodeDB refuses `sparse_score` in a subquery that has no
+  sort.
+- **`select("*")` on a join with a subquery or a CTE** — for a CTE, NodeDB names
+  the columns `c.id` and `orders.id`, so the record has a nil id. For a subquery,
+  it names both columns `id`, and the record load raises `ArgumentError` when they
+  differ. Select the columns by name:
   `select("orders.id AS id, orders.customer_id AS customer_id")`.
-- **A query around a join**, such as
-  `Order.from(Order.joins(:customer), :orders)`, reads NULL for each column that
-  it names, without an error, when it has a condition, an order or an aggregate.
-  `38d9d9f91` returns the values. Measured on `65122e5b6`: `pluck` gives nil, `sum` 0, `maximum` nil and
-  `exists?(id: ...)` false, and `group(...).count` has one nil key. A record
-  load is right. So are `count`, `pluck` and `ids` without a condition or an order.
-  On older builds, released 0.7.2 included, a join with a subquery gives nil from
-  a plain `pluck` too. Select the columns by name in the query that holds the
-  join: `Order.from(Order.joins(:customer).select(:id, :total), :orders)`.
 - **Native connections run without prepared statements** — the native
   shim has no `prepare`.
 - **`joins(...).update_all` raises** — on AR 8.1 it emits

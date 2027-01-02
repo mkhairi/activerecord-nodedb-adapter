@@ -211,9 +211,9 @@ RSpec.shared_examples "a ranked search" do
     expect { relation.group(:tenant) }.to raise_error(ArgumentError, /cannot group/)
     expect { relation.unscope(:order).to_a }.to raise_error(ArgumentError, /order/)
     expect { relation.except(:order).update_all(body: "x") }.to raise_error(ArgumentError, /order/)
-    expect { relation.distinct.pluck(:tenant) }.to raise_error(ArgumentError, /pluck distinct/)
-    expect { relation.distinct.pick(:tenant) }.to raise_error(ArgumentError, /pluck distinct/)
-    expect { relation.distinct.count(:tenant) }.to raise_error(ArgumentError, /pluck distinct/)
+    expect { relation.distinct.pluck(:tenant) }.to raise_error(ActiveRecord::StatementInvalid, /wrap the search in a subquery/)
+    expect { relation.distinct.pick(:tenant) }.to raise_error(ActiveRecord::StatementInvalid, /wrap the search in a subquery/)
+    expect { relation.distinct.count(:tenant) }.to raise_error(ActiveRecord::StatementInvalid, /wrap the search in a subquery/)
     expect(relation.count(:body)).to eq(2)
   end
 

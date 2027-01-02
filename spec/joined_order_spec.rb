@@ -2,8 +2,7 @@ require "spec_helper"
 require "securerandom"
 require_relative "support/ranked_search"
 
-# NodeDB returns NULL in the renamed columns of a join when each sort key is a
-# column that the select list does not hold under its own name.
+# `eager_load` renames every column, and an order names the original ones.
 RSpec.describe "a join with an order" do
   shared_examples "keeps the values" do
     let(:conn) { ActiveRecord::Base.connection }
@@ -80,41 +79,5 @@ RSpec.describe "a join with an order" do
   context "over native", :integration do
     include_context "native transport"
     include_examples "keeps the values"
-  end
-
-  # Needs no daemon.
-  describe "the SQL" do
-    let(:visitor) { ActiveRecord::ConnectionAdapters::Nodedb::ArelVisitor.new(ActiveRecord::ConnectionAdapters::NodedbAdapter.allocate) }
-    let(:table) { Arel::Table.new(:orders) }
-    let(:joined) { table.project(table[:id]).join(Arel::Table.new(:customers)).on(table[:customer_id].eq(Arel::Table.new(:customers)[:id])) }
-
-    def sql(query) = visitor.compile(query.ast)
-
-    it "gets a constant sort key on a join with an order only" do
-      query = joined.order(table[:id])
-
-      2.times { expect(sql(query)).to end_with(%(ORDER BY "orders"."id", NULL)) }
-      expect(sql(joined.clone.tap { |q| q.ast.orders.clear })).not_to include("NULL")
-      expect(sql(table.project(table[:id]).order(table[:id]))).not_to include("NULL")
-    end
-
-    it "stays preparable and retryable" do
-      collector = Arel::Collectors::SQLString.new
-      collector.preparable = collector.retryable = true
-      visitor.compile(joined.order(table[:id]).ast, collector)
-
-      expect([collector.preparable, collector.retryable]).to eq([true, true])
-    end
-
-    it "comes from the visitor of the adapter" do
-      adapter = ActiveRecord::ConnectionAdapters::NodedbAdapter.allocate
-
-      expect(adapter.send(:arel_visitor)).to be_a(ActiveRecord::ConnectionAdapters::Nodedb::ArelVisitor)
-    end
-
-    it "gets no key with DISTINCT or GROUP BY" do
-      expect(sql(joined.order(table[:id]).distinct)).not_to include("NULL")
-      expect(sql(joined.order(table[:id]).group(table[:id]))).not_to include("NULL")
-    end
   end
 end

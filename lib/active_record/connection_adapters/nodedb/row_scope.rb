@@ -43,15 +43,11 @@ module NodeDB
 
     # Reads `columns`, an SQL select list, from `relation`.
     #
-    # The values go out as SQL literals. With bound values, a vector search over
-    # pgwire returns no `_surrogate` on a document_strict collection.
     # The select list is a node, because Rails loads the schema for a String,
     # and this read needs none.
     def self.select_all(relation, columns)
       relation = relation.unscope(:select).select(Arel::Nodes::Fragments.new([Arel.sql(columns)]))
-      relation.model.with_connection do |conn|
-        conn.unprepared_statement { conn.select_all(relation) }
-      end
+      relation.model.with_connection { |conn| conn.select_all(relation) }
     end
 
     # Adds `column = value`. The value is quoted as it is, without a cast, so

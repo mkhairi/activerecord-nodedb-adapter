@@ -116,10 +116,8 @@ module ActiveRecord
           raise unless e.message.include?("permission denied")
         end
 
-        # Builds before `38d9d9f91`, released 0.7.2 included, leave these in
-        # place on DROP COLLECTION, with their data. Newer builds refuse DROP
-        # COLLECTION while an aggregate, a retention policy or an alert exists on
-        # the collection, so these go first. SHOW lists only the connected
+        # NodeDB refuses DROP COLLECTION while an aggregate, a retention policy
+        # or an alert exists on the collection, so these go first. SHOW lists only the connected
         # database. Types, sequences and functions stay: schema.rb can refer to
         # them and does not create them.
         STANDALONE = {

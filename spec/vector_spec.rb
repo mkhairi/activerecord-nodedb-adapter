@@ -202,7 +202,7 @@ RSpec.describe NodeDB::Vector, :integration do
   it "finds nearest neighbours" do
     results = TestArticle.search_vector(:embedding, [0.1, 0.2, 0.3], limit: 1)
     expect(results.length).to eq(1)
-    expect(results.first).to include("id", "surrogate", "distance")
+    expect(results.first.keys).to eq(%w[id distance])
     expect(results.first["distance"]).to be_within(0.01).of(0.0)
   end
 
@@ -217,10 +217,10 @@ RSpec.describe NodeDB::Vector, :integration do
     results = TestArticle.search_vector(:embedding, [0.1, 0.2, 0.3], limit: 1,
       filter: "title = 'Deep Learning'")
     expect(results.map { |r| r["id"] }).to eq(["a2"])
-    expect(results.first).to include("surrogate" => a_kind_of(Integer).or(be_nil), "distance" => a_kind_of(Float))
+    expect(results.first).to include("distance" => a_kind_of(Float))
   end
 
-  # NodeDB 38d9d9f91 returns these rows, also for a key that does not match.
+  # NodeDB returns these rows last.
   it "leaves out a row without a vector" do
     conn.execute("INSERT INTO #{collection_name} (id, title) VALUES ('none', 'No vector')")
     search = ->(**options) { TestArticle.search_vector(:embedding, [0.1, 0.2, 0.3], **options).map { |row| row["id"] } }
@@ -234,7 +234,7 @@ RSpec.describe NodeDB::Vector, :integration do
   it "returns the squared L2 distance of a filtered search without an index" do
     conn.execute("DROP VECTOR INDEX idx_#{collection_name}_emb")
     results = TestArticle.search_vector(:embedding, [0.1, 0.2, 0.3], limit: 2, filter: "id <> 'zz'")
-    expect(results.map { |r| [r["id"], r["surrogate"]] }).to eq([["a1", nil], ["a2", nil]])
+    expect(results.map { |r| r["id"] }).to eq(%w[a1 a2])
     expect(results.map { |r| r["distance"] }).to match([be_within(1e-6).of(0.0), be_within(1e-6).of(0.27)])
   end
 

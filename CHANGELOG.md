@@ -10,6 +10,26 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** the adapter requires NodeDB 0.7.3 or newer. It no longer works
+  around the errors of older builds. On those, `eager_load` with an order can
+  return nil attributes, and a missing database can raise
+  `ActiveRecord::StatementInvalid` in place of `ActiveRecord::NoDatabaseError`.
+- **Breaking:** the rows of `search_vector` have no `"surrogate"` key. NodeDB does
+  not return that value.
+- **Breaking:** `distinct` on a ranked search raises the
+  `ActiveRecord::StatementInvalid` of NodeDB, also from `pluck`, `pick` and
+  `count(:column)`. Before, these raised `ArgumentError`. `count("DISTINCT column")`
+  still does. With a subquery in `where`, `nearest_vector(...).distinct.pluck` now
+  works.
+- A record load raises `ArgumentError` for two columns of one name only when their
+  values differ. `SELECT a.*, b.*` with equal rows, or with no rows, loads.
+
+### Removed
+
+- The constant `NULL` sort key on a join with an order.
+
 ## [0.1.0.alpha.38] — 2027-01-02
 
 Tracks NodeDB upstream `main` at `c2110d5d7`. Requires NodeDB upstream

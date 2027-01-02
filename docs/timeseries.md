@@ -65,8 +65,7 @@ Metric.group(:host).group_by_bucket("5 minutes").count
   epoch milliseconds. NodeDB reads the name in lower case, so `"TS"` names
   the column `ts`. A column that is declared with upper-case letters raises.
   A number column that holds no time gives wrong keys and no error.
-- A NULL value has the key `nil`. On released 0.7.2, a NULL `TIMESTAMP` in a
-  timeseries collection reads as 1970-01-01 and goes into that bucket.
+- A NULL value has the key `nil`.
 - The interval follows the `time_bucket` rule below. NodeDB rejects an
   interval that it cannot read, such as `"1 month"` or `"0"`.
 

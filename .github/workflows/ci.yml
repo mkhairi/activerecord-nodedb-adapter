@@ -44,8 +44,8 @@ jobs:
       contents: read
     env:
       # Raise the version and the hash together.
-      NODEDB_VERSION: "0.7.2"
-      NODEDB_SHA256: de0a586bf5b0c681009dc752eb6332475d83305b96893dc1956b7fd31ab5a44a
+      NODEDB_VERSION: "0.7.3"
+      NODEDB_SHA256: 4974cb58673b14efffe2d2055623fb07c737af09b11038d12c0da0ae19291255
       # The server reads these. It listens on loopback only.
       NODEDB_HOST: 127.0.0.1
       NODEDB_MEMORY_LIMIT: 8GiB
@@ -94,12 +94,11 @@ jobs:
             fi
             sleep 1
           done
-      # The tag marks examples that need a server fix newer than this release.
       - name: Run the live specs
         run: |
           export NODEDB_PASSWORD="$NODEDB_SUPERUSER_PASSWORD" NODEDB_NATIVE_PORT="$NODEDB_PORT_NATIVE"
           export NODEDB_URL="postgres://nodedb:$NODEDB_SUPERUSER_PASSWORD@localhost:$NODEDB_PORT_PGWIRE/default"
-          bundle exec rspec --tag ~needs_unreleased_server --format documentation --format json --out "$RUNNER_TEMP/rspec.json"
+          bundle exec rspec --format documentation --format json --out "$RUNNER_TEMP/rspec.json"
       # An unreachable server makes examples pending, and RSpec still exits 0.
       - name: Fail on pending examples
         run: |

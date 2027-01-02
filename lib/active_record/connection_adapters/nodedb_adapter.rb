@@ -1,7 +1,6 @@
 require "active_record/connection_adapters/postgresql_adapter"
 require "nodedb"
 require_relative "nodedb/column"
-require_relative "nodedb/arel_visitor"
 require_relative "nodedb/database_statements"
 require_relative "nodedb/schema_statements"
 require_relative "nodedb/schema_creation"
@@ -209,8 +208,8 @@ module ActiveRecord
       # PostgreSQL's float8[] type, for a vector bound as a parameter.
       FLOAT8_ARRAY_OID = 1022
 
-      # PostgreSQL's float4[] type. NodeDB `38d9d9f91` and newer give it to a
-      # VECTOR column in a result.
+      # PostgreSQL's float4[] type. NodeDB gives it to a VECTOR column in a
+      # result.
       FLOAT4_ARRAY_OID = 1021
 
       # The type each bound Ruby value is sent with over pgwire. NodeDB reads an
@@ -253,8 +252,7 @@ module ActiveRecord
         BASE_TYPE_OIDS.each { |oid, name| m.alias_type(oid, name) }
       end
 
-      # NodeDB reads X'...' as bytes, over pgwire and native alike. Builds before
-      # 6dc90172e stored the text of an inline '\x...' literal.
+      # NodeDB reads X'...' as bytes, over pgwire and native alike.
       def quoted_binary(value) # :nodoc:
         "X'#{value.to_s.unpack1("H*")}'"
       end
@@ -639,19 +637,12 @@ module ActiveRecord
       )
       private_constant :UNIQUE_VIOLATION_AT_COMMIT
 
-      # On builds before `65122e5b6`, released 0.7.2 included, a pgwire connect
-      # to a missing database succeeds, and the first statement gets the FATAL
-      # error. DROP DATABASE on a missing name has the same SQLSTATE with
-      # severity ERROR. There the connected database exists.
       def translate_exception(exception, message:, sql:, binds:)
         message = "#{message.chomp}\n#{SOFT_DELETED_HINT}" if message.include?("over soft-deleted collection")
         if unique_violation_at_commit?(exception)
           return RecordNotUnique.new(message, sql: sql, binds: binds, connection_pool: @pool)
         end
-        return super unless exception.is_a?(PG::InvalidCatalogName)
-        return super unless exception.result&.error_field(PG::PG_DIAG_SEVERITY) == "FATAL"
-
-        no_database_error
+        super
       end
 
       def unique_violation_at_commit?(exception)
@@ -758,8 +749,6 @@ module ActiveRecord
         query(describe_sql(table_name), "SCHEMA")
           .find { |row| row[0].to_s == "__storage" }&.at(1)&.to_s
       end
-
-      def arel_visitor = Nodedb::ArelVisitor.new(self)
 
       # DESCRIBE echoes the DEFAULT clause as SQL text, without the type cast
       # that PostgreSQL's catalog adds. A literal becomes the column default.

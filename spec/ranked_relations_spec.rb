@@ -91,8 +91,6 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
       end
     end
 
-    # Only for a collection with rows. On released 0.7.2 a DELETE that matches
-    # no row fails at random.
     def reseed
       conn.execute("DELETE FROM #{name}")
       seed
@@ -181,9 +179,6 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
           /compute maximum/ => -> { relation.maximum(:id) },
           /compute minimum/ => -> { relation.minimum(:id) },
           /compute average/ => -> { relation.average(:title) },
-          /pluck distinct/ => -> { relation.distinct.pluck(:tenant) },
-          /cannot pluck distinct/ => -> { relation.distinct.pick(:tenant) },
-          /distinct values, because NodeDB/ => -> { relation.distinct.count(:mark) },
           /cannot group/ => -> { relation.group(:tenant) },
           /change its order/ => -> { relation.unscope(:order).to_a },
           /order or run in batches/ => -> { relation.except(:order).update_all(mark: "x") },
@@ -397,10 +392,8 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
           "nearest_sparse" => ->(scope) { scope.nearest_sparse(:terms, {1 => 1.0}, limit: 5) }
         }
       end
-      # The adapter raises for the equal rows of builds before `65122e5b6`,
-      # released 0.7.2 included. Newer builds refuse the statement.
-      let(:refusal) { /cannot load these distinct records|DISTINCT with \w+\(\) is not supported/ }
-      # NodeDB applies DISTINCT on every build when a condition holds a subquery.
+      let(:refusal) { /DISTINCT with \w+\(\) is not supported/ }
+      # NodeDB applies DISTINCT when a condition holds a subquery.
       let(:filtered) { ->(scope) { near["nearest_vector"].call(scope.where(id: thing.select(:id))) } }
       # Three keys have two topics.
       let(:topics) { -> { filtered.call(thing.all).reselect(:topic).distinct } }
@@ -421,7 +414,7 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
 
       after { conn.drop_collection(things_name, if_exists: true) }
 
-      it "raises for duplicate rows, on each call" do
+      it "is refused by NodeDB, on each call" do
         near.each do |label, search|
           relation = search.call(thing.all).reselect(:topic).distinct
 
@@ -434,7 +427,7 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
         end
       end
 
-      it "raises for duplicate rows, on each count" do
+      it "is refused by NodeDB, on each count" do
         near.each do |label, search|
           relation = -> { search.call(thing.all).reselect(:topic).distinct }
           counts = {
@@ -492,25 +485,16 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
         end
       end
 
-      # NodeDB returns no equal rows here, so the example repeats them.
-      it "raises for equal rows on each call after an asynchronous load_async" do
-        with_async_queries do
-          relation = topics.call
-          relation.define_singleton_method(:instantiate_records) { |rows, &block| super(rows, &block) * 2 }
-          relation.load_async
-
-          expect(relation).to be_scheduled
-          2.times { expect { relation.to_a }.to raise_error(ArgumentError, /cannot load these distinct records/) }
-          expect(relation).not_to be_loaded
-        end
-      end
-
-      it "is refused by NodeDB, with the primary key selected too", :needs_unreleased_server do
+      it "is refused by NodeDB, with the primary key selected too" do
         near.each do |label, search|
           [search.call(thing.all).distinct, search.call(thing.all).reselect(:topic).distinct].each do |relation|
             [:to_a, :count, :ids, :exists?].each do |call|
               expect { relation.public_send(call) }
                 .to raise_error(ActiveRecord::StatementInvalid, /wrap the search in a subquery/), "#{label} #{call}"
+            end
+            [:pluck, :pick, :count].each do |call|
+              expect { relation.public_send(call, :topic) }
+                .to raise_error(ActiveRecord::StatementInvalid, /wrap the search in a subquery/), "#{label} #{call}(:topic)"
             end
           end
         end
@@ -537,8 +521,7 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
         expect { relation.to_a }.to raise_error(refusal)
       end
 
-      # A NULL in a key column does not make two rows equal.
-      it "keeps the rows of a composite primary key, and needs it in the select list" do
+      it "keeps the rows of a composite primary key, and is refused without a subquery" do
         conn.execute("INSERT INTO #{things_name} (id, embedding, terms) VALUES ('d', ARRAY[3.0, 0.0, 0.0], '{1: 0.5}')")
         composite = Class.new(thing) { self.primary_key = ["topic", "id"] }
 
@@ -565,6 +548,7 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
         expect(relation.reselect(:topic).distinct.map(&:topic)).to eq(%w[x y])
         expect(relation.reselect(:topic).distinct.count).to eq(2)
         expect(relation.reselect(:topic).distinct.size).to eq(2)
+        expect(relation.distinct.pluck(:topic)).to eq(%w[x y])
       ensure
         conn.drop_collection(others, if_exists: true)
       end
@@ -749,7 +733,6 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
       expect { two.nearest_vector(query, limit: 1) }.to raise_error(ArgumentError, /column is required.*2 columns/)
     end
 
-    # NodeDB 38d9d9f91 adds "n" to a search that filters by primary key only.
     it "nearest_vector neither returns nor deletes a row without a vector" do
       nearest = doc.nearest_vector(query, limit: 20)
 
@@ -762,7 +745,7 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
       expect(doc.pluck(:id)).to eq(%w[n])
     end
 
-    # NodeDB 38d9d9f91 and newer give the column a type over pgwire.
+    # NodeDB gives the column a type over pgwire.
     it "reads a vector column of a raw result without a warning" do
       value = nil
       expect { value = conn.select_all("SELECT embedding FROM #{name} WHERE id = 'c'").cast_values.first }
@@ -802,12 +785,6 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
       ensure
         conn.drop_collection(other, if_exists: true)
       end
-    end
-
-    it "search_distance is nil for NaN" do
-      record = doc.select("id, 'NaN' AS nodedb_search_distance").first
-
-      expect(record.search_distance).to be_nil
     end
 
     it "nearest_vector finds the rows of the vector engine" do
@@ -867,7 +844,7 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
     include_examples "ranked relations"
   end
 
-  it "casts a vector column of a raw result to an Array", :needs_unreleased_server do
+  it "casts a vector column of a raw result to an Array" do
     raw = "raw_vec_#{SecureRandom.hex(4)}"
     conn = ActiveRecord::Base.connection
     conn.execute("CREATE COLLECTION #{raw} (id TEXT PRIMARY KEY, embedding VECTOR(3)) WITH (engine='document_strict')")
@@ -878,7 +855,7 @@ RSpec.describe "fts_search and nearest_vector relations", :integration do
     conn.drop_collection(raw, if_exists: true)
   end
 
-  it "refuses a row lock", :needs_unreleased_server do
+  it "refuses a row lock" do
     locked = "locked_#{SecureRandom.hex(4)}"
     conn = ActiveRecord::Base.connection
     conn.create_collection(locked)

@@ -2,8 +2,7 @@
 
 > ## ⚠️ ALPHA — DO NOT USE IN PRODUCTION
 >
-> Version: **`0.1.0.alpha.38`**. Requires NodeDB **0.7.2**, upstream
-> `main` at `6dc90172e` or newer, and
+> Version: **`0.1.0.alpha.38`**. Requires NodeDB **0.7.3** or newer, and
 > `nodedb-ruby >= 0.1.0.alpha.23`.
 >
 > This adapter is **experimental and unaudited**. It has **never been used or
@@ -43,10 +42,10 @@ handling and SQL building.
 | Migration DSL     | Working — `create_collection` (with `bitemporal:` flag), `create_vector_index`, `drop_collection` |
 | Model concerns    | Vector, SparseVector, Graph (with `graph_path`, `graph_stats`), Timeseries, Spatial, KV, FTS, HybridSearch |
 | Ops surface       | `show_stats` / `show_metrics` / `show_memory` / `show_roles` / `show_tenant` / `show_tenants` / `set_tenant` |
-| Test suite        | 1274 examples against live NodeDB on `7c735b314` |
+| Test suite        | 1272 examples against live NodeDB 0.7.3 |
 | Rails versions    | 8.1, checked on 8.1.4.1 |
 | Ruby versions     | 4.0+ (developed on 4.0.1) |
-| NodeDB versions   | **0.7.2**, `main` at `6dc90172e` or newer (suite last run 2026-12-31 on `7c735b314`) |
+| NodeDB versions   | **0.7.3** or newer (suite last run 2027-01-02 on released 0.7.3) |
 | Sample app        | [mkhairi/nodedb-on-rails](https://github.com/mkhairi/nodedb-on-rails) (Rails 8.1, full CRUD demo across every NodeDB engine + ops dashboard + personalized PageRank + bitemporal AuditLog) |
 
 ## Installation
@@ -167,16 +166,15 @@ class Article < ApplicationRecord
 end
 
 Article.search_vector(:embedding, query_embedding, limit: 10)
-# => [{ "id" => "a1", "surrogate" => 12, "distance" => 0.043 }, ...]
+# => [{ "id" => "a1", "distance" => 0.043 }, ...]
 
 Article.where(tenant_id: 1).search_vector(:embedding, query_embedding)  # applies the scope
 
 Article.nearest_vector(query_embedding, limit: 10)  # records with search_distance
 ```
 
-The rows of `search_vector` hold the `id`, NodeDB's internal surrogate ID (`nil`
-on `38d9d9f91` and newer) and the distance under the index `metric`. They leave out the document's other
-fields. `nearest_vector` returns a relation of whole records. See
+The rows of `search_vector` hold the `id` and the distance under the index
+`metric`. They leave out the document's other fields. `nearest_vector` returns a relation of whole records. See
 [`docs/vector.md`](docs/vector.md).
 
 ### Sparse vector search
@@ -364,7 +362,7 @@ conn.show_metrics   # extended Prometheus-style counters
 conn.show_memory    # per-engine memory budget snapshot
 conn.show_roles     # defined roles
 conn.show_tenant(0) # current tenant snapshot
-conn.nodedb_version # => "0.7.2" (parsed from SHOW server_version)
+conn.nodedb_version # => "0.7.3" (parsed from SHOW server_version)
 ```
 
 ## Migrations
@@ -461,23 +459,9 @@ end
 # WITH (engine='vector', vector_field='embedding', dim='384', metric='l2')
 ```
 
-On builds before `79440ea82`, released 0.7.2 included, NodeDB does not use
-`metric`, `m` and `ef_construction` when it builds the index of a vector-engine
-collection. There, searches on this `l2` collection miss near rows as it grows.
-Create the index before the first row is stored:
-
-```ruby
-create_vector_index :idx_items_emb,
-  on: :items, column: :embedding, metric: :l2, dim: 384
-```
-
-See [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md#requires-user-awareness).
-
 NodeDB raises for a key that it does not know, and the error lists the allowed
 keys. On a timeseries collection it raises for `retention:` and `compression:`
-too. Builds before `65122e5b6`, released 0.7.2 included, ignore these keys and
-raise no error, so check the spelling there. To expire rows, run `CREATE
-RETENTION POLICY`.
+too. To expire rows, run `CREATE RETENTION POLICY`.
 
 `create_collection` takes `engine:`, `engine_options:`, `bitemporal:` and
 `if_not_exists:`, and `id: false`, which does nothing. Any other option raises
@@ -635,7 +619,7 @@ end
 
 - Ruby 4.0+
 - Rails 8.1 (checked on 8.1.4.1). 8.2 is not supported yet.
-- **NodeDB 0.7.2**, upstream `main` at `6dc90172e` or newer, pgwire on
+- **NodeDB 0.7.3** or newer, pgwire on
   port 6432 (and 6433 for the native transport). Until NodeDB 1.0, this
   gem supports only the latest NodeDB build.
   - NodeDB can change its on-disk format between builds. Start with a
@@ -709,9 +693,7 @@ Moved to [`docs/KNOWN_ISSUES.md`](docs/KNOWN_ISSUES.md) — NodeDB-side
 quirks grouped by user impact (adapter-compensated, requires awareness).
 Per-bug reproductions and workaround history
 live in the [issue tracker](https://github.com/mkhairi/activerecord-nodedb-adapter/issues?q=%22%5Bupstream%3ANodeDB%5D%22).
-The full suite last passed on 2026-12-31 against upstream `7c735b314`. Of the
-known issues, only those on your own `vector_distance` sort and on `text_match`
-with the vector engine were retested on that build.
+The full suite last passed on 2027-01-02 against released 0.7.3.
 
 ## License
 
