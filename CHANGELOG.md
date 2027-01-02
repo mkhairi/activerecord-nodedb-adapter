@@ -10,6 +10,10 @@ deprecation. Bump `N` in `0.1.0.alpha.N` for any user-visible change.
 
 ## [Unreleased]
 
+## [0.1.0.alpha.39] — 2027-01-02
+
+Requires NodeDB 0.7.3 (`c2110d5d7`) or newer and `nodedb-ruby >= 0.1.0.alpha.23`.
+
 ### Changed
 
 - **Breaking:** the adapter requires NodeDB 0.7.3 or newer. It no longer works

@@ -1,3 +1,3 @@
 module ActiveRecordNodedbAdapter
-  VERSION = "0.1.0.alpha.38"
+  VERSION = "0.1.0.alpha.39"
 end
